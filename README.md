@@ -1,0 +1,93 @@
+# sextant
+
+Zero-dependency Node.js change router for the HomeLab CI `detect` job.
+
+It discovers subprojects, determines the maximum CI tier from the triggering
+event, routes a pull request diff to the affected subprojects, and writes the
+`matrix`, `level`, and `has_work` step outputs to `GITHUB_OUTPUT`.
+
+## Requirements
+
+- Node.js 20+
+- `git` available on `PATH`
+
+## Usage
+
+The job must first check out the repository with the PR head available (step 1
+of the existing `detect` job), then run the script from the repository root:
+
+```yaml
+- name: Discover subprojects and route changes
+  shell: bash
+  env:
+    EVENT_NAME: ${{ gitea.event_name }}
+    PR_BASE_REF: ${{ gitea.base_ref }}
+    PR_BASE_SHA: ${{ gitea.event.pull_request.base.sha }}
+    PR_HEAD_SHA: ${{ gitea.event.pull_request.head.sha }}
+    INPUT_LEVEL: ${{ inputs.level }}
+  run: node /path/to/sextant/bin/sextant-detect.js
+```
+
+or directly:
+
+```sh
+EVENT_NAME=pull_request \
+PR_BASE_REF=develop \
+PR_BASE_SHA=<base-sha> \
+PR_HEAD_SHA=<head-sha> \
+GITHUB_OUTPUT=/tmp/ci-output \
+node bin/sextant-detect.js
+```
+
+`GITHUB_OUTPUT` is required; the script appends:
+
+```text
+matrix=["Catalyst","SDL3MCP","sloop"]
+level=3
+has_work=true
+```
+
+`matrix` is the JSON array consumed by downstream tier loops, `level` is the
+maximum tier to run, and `has_work` is `false` only when routing selects no
+subprojects (for example a lib-only diff).
+
+## Behaviour
+
+### Subproject discovery
+
+A top-level directory `<name>` is a subproject when
+`./<name>/test/tier1.sh` exists as a file. The job fails if none are found.
+
+### Maximum tier
+
+| Event | Level |
+| --- | --- |
+| `pull_request` to `develop` | 3 |
+| `pull_request` to `master` | 4 |
+| `pull_request` to any other base | 2 |
+| `release` published | 5 |
+| `workflow_dispatch` | `INPUT_LEVEL`, default `5`, validated as 1–5 |
+
+Unsupported events and invalid dispatch levels fail the job.
+
+### Change routing
+
+- Non-PR events select all subprojects.
+- For pull requests, changed files are computed with `git diff --name-only
+  <base>...<head>`, falling back to a two-dot diff and then to
+  `origin/<base_ref>` when the base SHA is missing or all zeros.
+- A missing or empty diff selects all subprojects.
+- For each changed path, its first directory is the candidate subproject:
+  - `lib/...` is skipped.
+  - If `<candidate>/test/tier1.sh` does not exist (including root-level files
+    and paths such as `docs/guide.md`), the script warns and selects all
+    subprojects.
+  - Otherwise the candidate is added to the selection.
+- A lib-only diff produces `matrix=[]` and `has_work=false`.
+
+## Tests
+
+```sh
+npm test
+npm run check
+```

@@ -1,0 +1,17 @@
+{
+  "name": "sextant",
+  "version": "0.1.0",
+  "private": true,
+  "description": "CI change router for the HomeLab monorepo",
+  "type": "module",
+  "bin": {
+    "sextant-detect": "./bin/sextant-detect.js"
+  },
+  "scripts": {
+    "test": "node --test",
+    "check": "node --check src/detect.js && node --check bin/sextant-detect.js && node --check test/detect.test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
