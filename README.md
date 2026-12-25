@@ -14,6 +14,11 @@ Two C++ implementations pass the same golden suite:
   `git diff` output and processes it one line at a time, skipping lines that
   start with already-accepted subprojects.
 
+A measurement baseline (`src/sextant-baseline.cpp` →
+`build/sextant-baseline`) only runs `git diff --name-only` for PR cases and
+does not perform routing; use it with `scripts/benchmark.js` to measure the
+fixed git/fixture cost.
+
 ## Requirements
 
 - C++20 compiler (for the implementations)
@@ -130,3 +135,11 @@ node scripts/golden-runner.js [--cases <path>] <command> [args...]
 
 The runner prints one `ok`/`FAIL` line per case and exits nonzero if any case
 differs from its golden expected result.
+
+To benchmark commands over the same fixtures without comparing outputs:
+
+```sh
+npm run benchmark -- build/sextant-detect
+npm run benchmark -- build/sextant-detect-stream
+npm run benchmark -- build/sextant-baseline
+```

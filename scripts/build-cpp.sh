@@ -7,3 +7,5 @@ mkdir -p "$root/build"
   "$root/src/sextant-detect.cpp" -o "$root/build/sextant-detect"
 "${CXX:-c++}" -std=c++20 -O2 -Wall -Wextra -Wpedantic \
   "$root/src/sextant-detect-stream.cpp" -o "$root/build/sextant-detect-stream"
+"${CXX:-c++}" -std=c++20 -O2 -Wall -Wextra -Wpedantic \
+  "$root/src/sextant-baseline.cpp" -o "$root/build/sextant-baseline"
