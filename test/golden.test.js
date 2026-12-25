@@ -17,6 +17,14 @@ const buildCppPath = join(here, "..", "scripts", "build-cpp.sh");
 const variants = [
   { name: "C++", binPath: join(here, "..", "build", "sextant-detect") },
   { name: "C++ streamed", binPath: join(here, "..", "build", "sextant-detect-stream") },
+  {
+    name: "C++ libgit2",
+    binPath: join(here, "..", "build", "sextant-detect-libgit2"),
+  },
+  {
+    name: "C++ libgit2 streamed",
+    binPath: join(here, "..", "build", "sextant-detect-libgit2-stream"),
+  },
 ];
 const cases = loadCases(defaultCasesPath);
 const fixtureCache = createFixtureCache();

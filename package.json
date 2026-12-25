@@ -11,6 +11,8 @@
     "build:cpp": "sh scripts/build-cpp.sh",
     "golden:cpp": "sh scripts/build-cpp.sh && node scripts/golden-runner.js build/sextant-detect",
     "golden:cpp-stream": "sh scripts/build-cpp.sh && node scripts/golden-runner.js build/sextant-detect-stream",
+    "golden:cpp-libgit2": "sh scripts/build-cpp.sh && node scripts/golden-runner.js build/sextant-detect-libgit2",
+    "golden:cpp-libgit2-stream": "sh scripts/build-cpp.sh && node scripts/golden-runner.js build/sextant-detect-libgit2-stream",
     "benchmark:baseline": "sh scripts/build-cpp.sh && node scripts/benchmark.js build/sextant-baseline",
     "check": "node --check scripts/golden-runner.js && node --check scripts/benchmark.js && node --check test/golden.test.js && sh -n scripts/build-cpp.sh"
   },

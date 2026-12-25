@@ -6,13 +6,18 @@ It discovers subprojects, determines the maximum CI tier from the triggering
 event, routes a pull request diff to the affected subprojects, and writes the
 `matrix`, `level`, and `has_work` step outputs to `GITHUB_OUTPUT`.
 
-Two C++ implementations pass the same golden suite:
+Four C++ implementations pass the same golden suite:
 
-- `src/sextant-detect.cpp` → `build/sextant-detect`: collects the diff output
-  and parses it into a list of changed paths before routing.
+- `src/sextant-detect.cpp` → `build/sextant-detect`: runs the git CLI, collects
+  the diff output, and parses it into a list of changed paths before routing.
 - `src/sextant-detect-stream.cpp` → `build/sextant-detect-stream`: pipes the
   `git diff` output and processes it one line at a time, skipping lines that
   start with already-accepted subprojects.
+- `src/sextant-detect-libgit2.cpp` → `build/sextant-detect-libgit2`: uses
+  libgit2 in-process to materialize the changed path list before routing.
+- `src/sextant-detect-libgit2-stream.cpp` →
+  `build/sextant-detect-libgit2-stream`: uses libgit2 in-process and routes
+  each delta path as it is visited, skipping already-accepted subprojects.
 
 A measurement baseline (`src/sextant-baseline.cpp` →
 `build/sextant-baseline`) only runs `git diff --name-only` for PR cases and
@@ -22,6 +27,7 @@ fixed git/fixture cost.
 ## Requirements
 
 - C++20 compiler (for the implementations)
+- libgit2 development headers and `pkg-config` (`libgit2-dev`)
 - Node.js 20+ (for the golden test harness and runner)
 - `git` available on `PATH`
 
@@ -114,8 +120,8 @@ npm test
 npm run check
 ```
 
-`npm test` builds both C++ variants and runs every golden input → output case
-in `test/golden/cases.json` against both.
+`npm test` builds all C++ variants and runs every golden input → output case
+in `test/golden/cases.json` against each one.
 
 Each golden case provides a fixture repository (`projects`, `extraFiles`,
 `changes`, `originRefs`), environment variables (`$BASE` and `$HEAD` expand to
@@ -129,6 +135,8 @@ working directory):
 npm run golden -- build/sextant-detect
 npm run golden:cpp
 npm run golden:cpp-stream
+npm run golden:cpp-libgit2
+npm run golden:cpp-libgit2-stream
 # or
 node scripts/golden-runner.js [--cases <path>] <command> [args...]
 ```
@@ -141,5 +149,7 @@ To benchmark commands over the same fixtures without comparing outputs:
 ```sh
 npm run benchmark -- build/sextant-detect
 npm run benchmark -- build/sextant-detect-stream
+npm run benchmark -- build/sextant-detect-libgit2
+npm run benchmark -- build/sextant-detect-libgit2-stream
 npm run benchmark -- build/sextant-baseline
 ```
