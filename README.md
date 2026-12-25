@@ -92,5 +92,10 @@ npm test
 npm run check
 ```
 
-`npm test` enforces 100% line, branch, and function coverage for `src/` and
-`bin/`.
+`npm test` runs the golden input → output cases in `test/golden/cases.json`
+and enforces 100% line, branch, and function coverage for `src/` and `bin/`.
+
+Each golden case provides a fixture repository (`projects`, `extraFiles`,
+`changes`, `originRefs`), environment variables (`$BASE` and `$HEAD` expand to
+the fixture commit SHAs), and the exact expected outputs, warnings, logs, or
+error. `kind` selects `detect` (default), `cli`, or `formatError`.

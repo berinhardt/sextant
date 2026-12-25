@@ -9,7 +9,7 @@
   },
   "scripts": {
     "test": "node --test --experimental-test-coverage --test-coverage-include='src/**' --test-coverage-include='bin/**' --test-coverage-lines=100 --test-coverage-functions=100 --test-coverage-branches=100",
-    "check": "node --check src/detect.js && node --check bin/sextant-detect.js && node --check test/detect.test.js"
+    "check": "node --check src/detect.js && node --check bin/sextant-detect.js && node --check test/golden.test.js"
   },
   "engines": {
     "node": ">=20"

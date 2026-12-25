@@ -68,7 +68,7 @@ function routePullRequest({ root, subprojects, baseRef, baseSha, headSha, warn }
   if (!head) {
     const result = runGit(root, ["rev-parse", "HEAD"]);
     if (result.status !== 0) {
-      throw new Error(`git rev-parse HEAD failed: ${result.stderr.trim()}`);
+      throw new Error("git rev-parse HEAD failed");
     }
     head = result.stdout.trim();
   }
