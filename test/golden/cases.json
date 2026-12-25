@@ -78,6 +78,37 @@
       }
     },
     {
+      "name": "pull-request-skips-repeated-lines-from-accepted-subproject",
+      "input": {
+        "projects": [
+          "Catalyst",
+          "SDL3MCP",
+          "sloop"
+        ],
+        "changes": {
+          "sloop/src/a.cpp": "1\n",
+          "sloop/src/b.cpp": "2\n",
+          "sloop/src/c.cpp": "3\n"
+        },
+        "env": {
+          "EVENT_NAME": "pull_request",
+          "PR_BASE_REF": "develop",
+          "PR_BASE_SHA": "$BASE",
+          "PR_HEAD_SHA": "$HEAD"
+        }
+      },
+      "expected": {
+        "exitCode": 0,
+        "stdout": "sextant: event=pull_request level=3 matrix=[\"sloop\"]\n",
+        "stderr": "",
+        "outputs": {
+          "matrix": "[\"sloop\"]",
+          "level": "3",
+          "has_work": "true"
+        }
+      }
+    },
+    {
       "name": "pull-request-to-master-routes-multiple-subprojects-in-order",
       "input": {
         "projects": [

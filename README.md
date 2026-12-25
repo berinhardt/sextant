@@ -1,25 +1,42 @@
 # sextant
 
-Zero-dependency change router for the HomeLab CI `detect` job, implemented in
-Node.js (`bin/sextant-detect.js`), Python (`bin/sextant-detect.py`), and C++
-(`src/sextant-detect.cpp`).
+Zero-dependency C++ change router for the HomeLab CI `detect` job.
 
 It discovers subprojects, determines the maximum CI tier from the triggering
 event, routes a pull request diff to the affected subprojects, and writes the
-`matrix`, `level`, and `has_work` step outputs to `GITHUB_OUTPUT`. All
-implementations pass the same golden suite.
+`matrix`, `level`, and `has_work` step outputs to `GITHUB_OUTPUT`.
+
+Two C++ implementations pass the same golden suite:
+
+- `src/sextant-detect.cpp` → `build/sextant-detect`: collects the diff output
+  and parses it into a list of changed paths before routing.
+- `src/sextant-detect-stream.cpp` → `build/sextant-detect-stream`: pipes the
+  `git diff` output and processes it one line at a time, skipping lines that
+  start with already-accepted subprojects.
 
 ## Requirements
 
-- Node.js 20+
-- Python 3.9+ (for the Python implementation)
-- C++20 compiler (for the C++ implementation)
+- C++20 compiler (for the implementations)
+- Node.js 20+ (for the golden test harness and runner)
 - `git` available on `PATH`
 
-## Usage
+## Build and usage
+
+```sh
+npm run build:cpp
+
+EVENT_NAME=pull_request \
+PR_BASE_REF=develop \
+PR_BASE_SHA=<base-sha> \
+PR_HEAD_SHA=<head-sha> \
+GITHUB_OUTPUT=/tmp/ci-output \
+build/sextant-detect
+```
+
+The streamed variant is run the same way via `build/sextant-detect-stream`.
 
 The job must first check out the repository with the PR head available (step 1
-of the existing `detect` job), then run the script from the repository root:
+of the existing `detect` job), then run the binary from the repository root:
 
 ```yaml
 - name: Discover subprojects and route changes
@@ -30,28 +47,12 @@ of the existing `detect` job), then run the script from the repository root:
     PR_BASE_SHA: ${{ gitea.event.pull_request.base.sha }}
     PR_HEAD_SHA: ${{ gitea.event.pull_request.head.sha }}
     INPUT_LEVEL: ${{ inputs.level }}
-  run: node /path/to/sextant/bin/sextant-detect.js
+  run: |
+    npm run build:cpp
+    build/sextant-detect
 ```
 
-or directly:
-
-```sh
-EVENT_NAME=pull_request \
-PR_BASE_REF=develop \
-PR_BASE_SHA=<base-sha> \
-PR_HEAD_SHA=<head-sha> \
-GITHUB_OUTPUT=/tmp/ci-output \
-node bin/sextant-detect.js
-
-# Python equivalent
-python3 bin/sextant-detect.py
-
-# C++ equivalent
-npm run build:cpp
-build/sextant-detect
-```
-
-`GITHUB_OUTPUT` is required; the script appends:
+`GITHUB_OUTPUT` is required; the binary appends:
 
 ```text
 matrix=["Catalyst","SDL3MCP","sloop"]
@@ -97,6 +98,10 @@ Unsupported events and invalid dispatch levels fail the job.
   - Otherwise the candidate is added to the selection.
 - A lib-only diff produces `matrix=[]` and `has_work=false`.
 
+The streamed variant processes the diff incrementally as git writes it and
+skips subsequent lines whose path starts with `<accepted>/` for an already
+accepted subproject.
+
 ## Tests
 
 ```sh
@@ -104,8 +109,8 @@ npm test
 npm run check
 ```
 
-`npm test` runs the golden input → output cases in `test/golden/cases.json`
-and enforces 100% line, branch, and function coverage for `src/` and `bin/`.
+`npm test` builds both C++ variants and runs every golden input → output case
+in `test/golden/cases.json` against both.
 
 Each golden case provides a fixture repository (`projects`, `extraFiles`,
 `changes`, `originRefs`), environment variables (`$BASE` and `$HEAD` expand to
@@ -116,10 +121,9 @@ Run the golden set against any command (executed with the fixture repo as its
 working directory):
 
 ```sh
-npm run golden -- node "$PWD/bin/sextant-detect.js"
-npm run golden:js
-npm run golden:python
+npm run golden -- build/sextant-detect
 npm run golden:cpp
+npm run golden:cpp-stream
 # or
 node scripts/golden-runner.js [--cases <path>] <command> [args...]
 ```
