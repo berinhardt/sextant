@@ -22,6 +22,27 @@ output=$(sh "$runner" --cases "$cases" sh -c 'printf "hello\n"')
 [ "$output" = "ok works
 golden: 1 passed, 0 failed" ]
 
+matrix_cases="$tmp/matrix-cases"
+matrix_case="$matrix_cases/matrix-values"
+mkdir -p "$matrix_case/repo" "$matrix_case/expected"
+printf '# fixture\n' >"$matrix_case/repo/README.md"
+printf '0\n' >"$matrix_case/expected/exit-code"
+printf 'matrix=["a,b","c"]\n' >"$matrix_case/expected/stdout"
+: >"$matrix_case/expected/stderr"
+output=$(sh "$runner" --cases "$matrix_cases" sh -c \
+  'printf "matrix=[\"c\",\"a,b\"]\n"')
+[ "$output" = "ok matrix-values
+golden: 1 passed, 0 failed" ]
+
+set +e
+output=$(sh "$runner" --cases "$cases" sh -c 'printf hello' 2>"$tmp/newline")
+status=$?
+set -e
+[ "$status" -eq 1 ]
+[ "$output" = "golden: 0 passed, 1 failed" ]
+grep -q '^FAIL works$' "$tmp/newline"
+grep -q '^  stdout differs:$' "$tmp/newline"
+
 set +e
 output=$(sh "$runner" --cases "$cases" sh -c 'printf "nope\n" >&2; exit 3' 2>"$tmp/failure")
 status=$?
