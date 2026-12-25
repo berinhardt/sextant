@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
-import test from "node:test";
+import test, { after } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { formatError } from "../src/detect.js";
 import {
+  createFixtureCache,
   defaultCasesPath,
   loadCases,
   runGoldenCase,
@@ -18,12 +19,15 @@ const runnerPath = join(here, "..", "scripts", "golden-runner.js");
 const buildCppPath = join(here, "..", "scripts", "build-cpp.sh");
 const cppBinPath = join(here, "..", "build", "sextant-detect");
 const cases = loadCases(defaultCasesPath);
+const fixtureCache = createFixtureCache();
+after(() => fixtureCache.cleanup());
 
 for (const testCase of cases) {
   test(testCase.name, () => {
     const actual = runGoldenCase(testCase, {
       command: process.execPath,
       args: [binPath],
+      fixtureCache,
     });
     assert.deepEqual(actual, testCase.expected);
   });

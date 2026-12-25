@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { execFileSync, spawnSync } from "node:child_process";
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -78,6 +79,54 @@ function buildChildEnv(env, outputPath, unsetOutput) {
   return childEnv;
 }
 
+function fixtureKey(input) {
+  const projects = [...(input.projects ?? [])].sort();
+  const extraFiles = Object.entries(input.extraFiles ?? {}).sort(([left], [right]) =>
+    left < right ? -1 : left > right ? 1 : 0,
+  );
+  return JSON.stringify({ projects, extraFiles, noGit: Boolean(input.noGit) });
+}
+
+function buildTemplate(input, parent, index) {
+  const root = join(parent, `template-${index}`);
+  mkdirSync(root);
+  writeFile(root, "README.md", "# fixture\n");
+  for (const [path, content] of Object.entries(input.extraFiles ?? {})) {
+    writeFile(root, path, content);
+  }
+  for (const project of input.projects ?? []) {
+    writeFile(root, `${project}/test/tier1.sh`, "#!/bin/sh\n");
+  }
+
+  let base = "";
+  if (!input.noGit) {
+    git(root, "init", "-q", "-b", "main");
+    git(root, "add", "-A");
+    git(root, "commit", "-q", "-m", "base");
+    base = git(root, "rev-parse", "HEAD");
+  }
+  return { root, base };
+}
+
+export function createFixtureCache() {
+  const parent = mkdtempSync(join(tmpdir(), "sextant-templates-"));
+  const templates = new Map();
+  return {
+    get(input) {
+      const key = fixtureKey(input);
+      let template = templates.get(key);
+      if (!template) {
+        template = buildTemplate(input, parent, templates.size);
+        templates.set(key, template);
+      }
+      return template;
+    },
+    cleanup() {
+      rmSync(parent, { recursive: true, force: true });
+    },
+  };
+}
+
 function resolveCommandToken(token, invocationCwd) {
   if (!token.includes("/") || isAbsolute(token)) {
     return token;
@@ -103,31 +152,27 @@ export function loadCases(casesPath = defaultCasesPath) {
 
 export function runGoldenCase(
   testCase,
-  { command, args = [], invocationCwd = process.cwd() },
+  {
+    command,
+    args = [],
+    invocationCwd = process.cwd(),
+    fixtureCache,
+  },
 ) {
   const { input } = testCase;
-  const parent = mkdtempSync(join(tmpdir(), "sextant-golden-"));
+  const cache = fixtureCache ?? createFixtureCache();
+  const ownsCache = !fixtureCache;
+  let parent;
   try {
+    parent = mkdtempSync(join(tmpdir(), "sextant-golden-"));
+    const template = cache.get(input);
     const root = join(parent, "repo");
     const outputPath = join(parent, "github-output");
-    mkdirSync(root);
-    writeFile(root, "README.md", "# fixture\n");
-    for (const [path, content] of Object.entries(input.extraFiles ?? {})) {
-      writeFile(root, path, content);
-    }
-    for (const project of input.projects ?? []) {
-      writeFile(root, `${project}/test/tier1.sh`, "#!/bin/sh\n");
-    }
+    cpSync(template.root, root, { recursive: true });
 
-    let base = "";
-    let head = "";
+    let base = template.base;
+    let head = base;
     if (!input.noGit) {
-      git(root, "init", "-q", "-b", "main");
-      git(root, "config", "user.name", "Golden");
-      git(root, "config", "user.email", "golden@example.com");
-      git(root, "add", "-A");
-      git(root, "commit", "-q", "-m", "base");
-      base = git(root, "rev-parse", "HEAD");
       for (const ref of input.originRefs ?? []) {
         git(root, "update-ref", `refs/remotes/origin/${ref}`, base);
       }
@@ -138,8 +183,6 @@ export function runGoldenCase(
         git(root, "add", "-A");
         git(root, "commit", "-q", "-m", "change");
         head = git(root, "rev-parse", "HEAD");
-      } else {
-        head = base;
       }
     }
 
@@ -166,7 +209,12 @@ export function runGoldenCase(
     }
     return actual;
   } finally {
-    rmSync(parent, { recursive: true, force: true });
+    if (parent) {
+      rmSync(parent, { recursive: true, force: true });
+    }
+    if (ownsCache) {
+      cache.cleanup();
+    }
   }
 }
 
@@ -196,23 +244,33 @@ export function runGoldenCases({
   invocationCwd = process.cwd(),
 }) {
   const cases = loadCases(casesPath);
+  const fixtureCache = createFixtureCache();
   let failed = 0;
-  for (const testCase of cases) {
-    let actual;
-    try {
-      actual = runGoldenCase(testCase, { command, args, invocationCwd });
-    } catch (error) {
-      failed += 1;
-      stderr.write(`FAIL ${testCase.name}\n  ${error.message}\n`);
-      continue;
+  try {
+    for (const testCase of cases) {
+      let actual;
+      try {
+        actual = runGoldenCase(testCase, {
+          command,
+          args,
+          invocationCwd,
+          fixtureCache,
+        });
+      } catch (error) {
+        failed += 1;
+        stderr.write(`FAIL ${testCase.name}\n  ${error.message}\n`);
+        continue;
+      }
+      const problems = mismatches(actual, testCase.expected);
+      if (problems.length > 0) {
+        failed += 1;
+        stderr.write(`FAIL ${testCase.name}\n${problems.join("\n")}\n`);
+      } else {
+        stdout.write(`ok ${testCase.name}\n`);
+      }
     }
-    const problems = mismatches(actual, testCase.expected);
-    if (problems.length > 0) {
-      failed += 1;
-      stderr.write(`FAIL ${testCase.name}\n${problems.join("\n")}\n`);
-    } else {
-      stdout.write(`ok ${testCase.name}\n`);
-    }
+  } finally {
+    fixtureCache.cleanup();
   }
   stdout.write(`golden: ${cases.length - failed} passed, ${failed} failed\n`);
   return failed === 0;
