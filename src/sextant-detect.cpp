@@ -7,7 +7,6 @@
 #include <functional>
 #include <iostream>
 #include <optional>
-#include <set>
 #include <stdexcept>
 #include <string>
 #include <sys/wait.h>
@@ -236,6 +235,16 @@ static bool isAllZeros(const std::string &value) {
                        [](const char ch) { return ch == '0'; });
 }
 
+static std::vector<std::string>
+selectAllSubprojects(const fs::path &root) {
+    std::vector<std::string> subprojects = discoverSubprojects(root);
+    if (subprojects.empty()) {
+        throw SextantError(
+            "no subprojects discovered (expected ./<name>/test/tier1.sh)");
+    }
+    return subprojects;
+}
+
 static std::optional<std::vector<std::string>>
 diffFiles(GitRunner &git, const fs::path &root, const std::string &base,
           const std::string &head) {
@@ -263,7 +272,6 @@ diffFiles(GitRunner &git, const fs::path &root, const std::string &base,
 
 static std::vector<std::string>
 routePullRequest(GitRunner &git, const fs::path &root,
-                 const std::vector<std::string> &subprojects,
                  const std::string &baseRef, const std::string &baseSha,
                  const std::string &headSha, std::ostream &err) {
     std::string head = headSha;
@@ -289,38 +297,44 @@ routePullRequest(GitRunner &git, const fs::path &root,
     }
 
     if (!changed.has_value() || changed->empty()) {
-        return subprojects;
+        return selectAllSubprojects(root);
     }
 
-    std::set<std::string> selected;
+    std::vector<std::string> targets;
+    std::string lastSubproject;
     for (const std::string &changedPath : *changed) {
         const size_t slash = changedPath.find('/');
         if (slash == std::string::npos || slash == 0) {
+            const std::vector<std::string> all = selectAllSubprojects(root);
             err << "sextant: " << changedPath
                 << ": not under a subproject directory; selecting all "
                    "subprojects\n";
-            return subprojects;
+            return all;
         }
         const std::string candidate = changedPath.substr(0, slash);
-        if (candidate == "lib") {
+        if (candidate == lastSubproject || candidate == "lib") {
             continue;
         }
-        if (std::find(subprojects.begin(), subprojects.end(), candidate) ==
-            subprojects.end()) {
+        if (isFile(root / candidate / "test" / "tier1.sh")) {
+            if (std::find(targets.begin(), targets.end(), candidate) ==
+                targets.end()) {
+                targets.push_back(candidate);
+            }
+            lastSubproject = candidate;
+        } else {
+            const std::vector<std::string> all = selectAllSubprojects(root);
             err << "sextant: " << changedPath << ": " << candidate
                 << "/test/tier1.sh does not exist; selecting all subprojects\n";
-            return subprojects;
+            return all;
         }
-        selected.insert(candidate);
     }
 
-    std::vector<std::string> result;
-    for (const std::string &subproject : subprojects) {
-        if (selected.count(subproject) > 0) {
-            result.push_back(subproject);
-        }
+    if (targets.empty()) {
+        (void)selectAllSubprojects(root);
+    } else {
+        std::sort(targets.begin(), targets.end());
     }
-    return result;
+    return targets;
 }
 
 struct DetectOptions {
@@ -340,18 +354,13 @@ static void detect(const DetectOptions &options) {
 
     const int level = computeLevel(event, baseRef, inputLevel);
 
-    const std::vector<std::string> subprojects =
-        discoverSubprojects(options.root);
-    if (subprojects.empty()) {
-        throw SextantError(
-            "no subprojects discovered (expected ./<name>/test/tier1.sh)");
+    std::vector<std::string> selected;
+    if (event == "pull_request") {
+        selected = routePullRequest(options.git, options.root, baseRef, baseSha,
+                                    headSha, options.err);
+    } else {
+        selected = selectAllSubprojects(options.root);
     }
-
-    const std::vector<std::string> selected =
-        event == "pull_request"
-            ? routePullRequest(options.git, options.root, subprojects, baseRef,
-                               baseSha, headSha, options.err)
-            : subprojects;
 
     std::string matrix = "[";
     for (size_t index = 0; index < selected.size(); ++index) {

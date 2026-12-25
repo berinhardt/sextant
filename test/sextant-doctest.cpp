@@ -241,13 +241,13 @@ TEST_CASE("diffFiles handles empty inputs, ranges, and fallbacks") {
 
 TEST_CASE("routePullRequest resolves HEAD and routes selected projects") {
     TempDir dir;
+    makeProject(dir.path(), "sloop");
     FakeGitRunner git;
     git.results.push_back(GitResult{0, " abc123 \n"});
     git.results.push_back(GitResult{0, "sloop/a.cpp\n"});
     std::ostringstream err;
-    const auto selected = routePullRequest(
-        git, dir.path(), {"Catalyst", "SDL3MCP", "sloop"}, "", "base", "",
-        err);
+    const auto selected =
+        routePullRequest(git, dir.path(), "", "base", "", err);
     CHECK(selected == std::vector<std::string>{"sloop"});
     CHECK(err.str().empty());
     REQUIRE(git.calls.size() == 2);
@@ -261,35 +261,36 @@ TEST_CASE("routePullRequest fails when HEAD cannot be resolved") {
     FakeGitRunner git;
     git.results.push_back(GitResult{1, ""});
     std::ostringstream err;
-    CHECK_THROWS_WITH_AS(routePullRequest(git, dir.path(), {"Catalyst"}, "",
-                                          "base", "", err),
-                         "git rev-parse HEAD failed", SextantError);
+    CHECK_THROWS_WITH_AS(
+        routePullRequest(git, dir.path(), "", "base", "", err),
+        "git rev-parse HEAD failed", SextantError);
 }
 
 TEST_CASE("routePullRequest returns all for empty, failed, or fallback diffs") {
     TempDir dir;
+    makeProject(dir.path(), "Catalyst");
+    makeProject(dir.path(), "sloop");
     const std::vector<std::string> projects = {"Catalyst", "sloop"};
 
     FakeGitRunner emptyDiff;
     emptyDiff.results.push_back(GitResult{0, ""});
     std::ostringstream err;
-    CHECK(routePullRequest(emptyDiff, dir.path(), projects, "", "base",
-                           "head", err) == projects);
+    CHECK(routePullRequest(emptyDiff, dir.path(), "", "base", "head", err) ==
+          projects);
 
     FakeGitRunner failedNoFallback;
     failedNoFallback.results.push_back(GitResult{1, ""});
     failedNoFallback.results.push_back(GitResult{1, ""});
-    CHECK(routePullRequest(failedNoFallback, dir.path(), projects, "", "base",
-                           "head", err) == projects);
+    CHECK(routePullRequest(failedNoFallback, dir.path(), "", "base", "head",
+                           err) == projects);
 
     FakeGitRunner fallback;
     fallback.results.push_back(GitResult{1, ""});
     fallback.results.push_back(GitResult{1, ""});
     fallback.results.push_back(GitResult{0, " deadbeef \n"});
     fallback.results.push_back(GitResult{0, "Catalyst/a.cpp\n"});
-    CHECK(routePullRequest(fallback, dir.path(), projects, "develop", "base",
-                           "head", err) ==
-          std::vector<std::string>{"Catalyst"});
+    CHECK(routePullRequest(fallback, dir.path(), "develop", "base", "head",
+                           err) == std::vector<std::string>{"Catalyst"});
     REQUIRE(fallback.calls.size() == 4);
     CHECK(fallback.calls[2].args ==
           std::vector<std::string>{"rev-parse", "--verify",
@@ -300,27 +301,29 @@ TEST_CASE("routePullRequest returns all for empty, failed, or fallback diffs") {
     missingOrigin.results.push_back(GitResult{1, ""});
     missingOrigin.results.push_back(GitResult{1, ""});
     missingOrigin.results.push_back(GitResult{1, ""});
-    CHECK(routePullRequest(missingOrigin, dir.path(), projects, "develop",
-                           "base", "head", err) == projects);
+    CHECK(routePullRequest(missingOrigin, dir.path(), "develop", "base",
+                           "head", err) == projects);
 
     FakeGitRunner longBaseRef;
     longBaseRef.results.push_back(GitResult{1, ""});
     longBaseRef.results.push_back(GitResult{1, ""});
     longBaseRef.results.push_back(GitResult{1, ""});
     const std::string longRef(64, 'r');
-    CHECK(routePullRequest(longBaseRef, dir.path(), projects, longRef, "base",
-                           "head", err) == projects);
+    CHECK(routePullRequest(longBaseRef, dir.path(), longRef, "base", "head",
+                           err) == projects);
 }
 
 TEST_CASE("routePullRequest warns for invalid paths and skips lib") {
     TempDir dir;
+    makeProject(dir.path(), "Catalyst");
+    makeProject(dir.path(), "sloop");
     const std::vector<std::string> projects = {"Catalyst", "sloop"};
 
     FakeGitRunner rootFile;
     rootFile.results.push_back(GitResult{0, "README.md\n"});
     std::ostringstream err;
-    CHECK(routePullRequest(rootFile, dir.path(), projects, "", "base", "head",
-                           err) == projects);
+    CHECK(routePullRequest(rootFile, dir.path(), "", "base", "head", err) ==
+          projects);
     CHECK(err.str() ==
           "sextant: README.md: not under a subproject directory; selecting "
           "all subprojects\n");
@@ -328,27 +331,43 @@ TEST_CASE("routePullRequest warns for invalid paths and skips lib") {
     FakeGitRunner absolutePath;
     absolutePath.results.push_back(GitResult{0, "/absolute\n"});
     std::ostringstream absErr;
-    CHECK(routePullRequest(absolutePath, dir.path(), projects, "", "base",
-                           "head", absErr) == projects);
+    CHECK(routePullRequest(absolutePath, dir.path(), "", "base", "head",
+                           absErr) == projects);
     CHECK(absErr.str().find("/absolute") != std::string::npos);
 
     FakeGitRunner unknown;
     unknown.results.push_back(GitResult{0, "docs/guide.md\n"});
     std::ostringstream unknownErr;
-    CHECK(routePullRequest(unknown, dir.path(), projects, "", "base", "head",
+    CHECK(routePullRequest(unknown, dir.path(), "", "base", "head",
                            unknownErr) == projects);
     CHECK(unknownErr.str() ==
           "sextant: docs/guide.md: docs/test/tier1.sh does not exist; "
           "selecting all subprojects\n");
 
+    FakeGitRunner libOnly;
+    libOnly.results.push_back(GitResult{0, "lib/SDL/README\n"});
+    std::ostringstream libOnlyErr;
+    CHECK(routePullRequest(libOnly, dir.path(), "", "base", "head",
+                           libOnlyErr) == std::vector<std::string>{});
+    CHECK(libOnlyErr.str().empty());
+
     FakeGitRunner libAndProject;
     libAndProject.results.push_back(
         GitResult{0, "lib/SDL/README\nsloop/a.cpp\nCatalyst/b.cpp\n"});
     std::ostringstream libErr;
-    CHECK(routePullRequest(libAndProject, dir.path(), projects, "", "base",
-                           "head", libErr) ==
+    CHECK(routePullRequest(libAndProject, dir.path(), "", "base", "head",
+                           libErr) ==
           std::vector<std::string>{"Catalyst", "sloop"});
     CHECK(libErr.str().empty());
+
+    FakeGitRunner repeated;
+    repeated.results.push_back(GitResult{
+        0, "Catalyst/a.cpp\nCatalyst/b.cpp\nsloop/c.cpp\nCatalyst/d.cpp\n"});
+    std::ostringstream repeatedErr;
+    CHECK(routePullRequest(repeated, dir.path(), "", "base", "head",
+                           repeatedErr) ==
+          std::vector<std::string>{"Catalyst", "sloop"});
+    CHECK(repeatedErr.str().empty());
 }
 
 TEST_CASE("detect routes non-PR events and writes outputs") {
