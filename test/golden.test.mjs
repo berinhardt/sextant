@@ -16,7 +16,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const runnerPath = join(here, "..", "scripts", "golden-runner.mjs");
 const buildCppPath = join(here, "..", "scripts", "build-cpp.sh");
 const coverageScriptPath = join(here, "..", "scripts", "test-cpp-coverage.sh");
-const binPath = join(here, "..", "build", "sextant-detect");
+const binPath = join(here, "..", "build", "sextant");
 const cases = loadCases(defaultCasesPath);
 const fixtureCache = createFixtureCache();
 

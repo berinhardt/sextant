@@ -6,8 +6,8 @@ It discovers subprojects, determines the maximum CI tier from the triggering
 event, routes changed paths piped on stdin for pull requests, and writes the
 `matrix`, `level`, and `has_work` step outputs to `GITHUB_OUTPUT`.
 
-The implementation lives in `src/sextant-detect.cpp` and builds to
-`build/sextant-detect`.
+The implementation lives in `src/sextant.cpp` and builds to
+`build/sextant`.
 
 ## Requirements
 
@@ -25,7 +25,7 @@ git diff --name-only <base>...<head> | \
 EVENT_NAME=pull_request \
 PR_BASE_REF=develop \
 GITHUB_OUTPUT=/tmp/ci-output \
-build/sextant-detect
+build/sextant
 ```
 
 The job must first check out the repository with the PR head available (step 1
@@ -41,7 +41,7 @@ of the existing `detect` job), then pipe the changed paths from git:
   run: |
     sh scripts/build-cpp.sh
     git diff --name-only "${{ gitea.event.pull_request.base.sha }}...${{ gitea.event.pull_request.head.sha }}" |
-      build/sextant-detect
+      build/sextant
 ```
 
 `GITHUB_OUTPUT` is required; the binary appends:
@@ -105,12 +105,12 @@ node --test
 sh scripts/test-cpp-coverage.sh
 ```
 
-`node --test` builds `sextant-detect`, runs every golden input → output case
+`node --test` builds `sextant`, runs every golden input → output case
 in `test/golden/cases.json` against it, and runs the doctest coverage suite.
 
 `sh scripts/test-cpp-coverage.sh` builds and runs the doctest suite in
 `test/sextant-doctest.cpp` with GCC coverage instrumentation and enforces 100%
-line, branch, and function coverage for `src/sextant-detect.cpp` via gcovr
+line, branch, and function coverage for `src/sextant.cpp` via gcovr
 (excluding compiler-generated throw/unreachable branches).
 
 Each golden case provides a fixture directory (`projects`, `extraFiles`),
@@ -124,7 +124,7 @@ working directory):
 sh scripts/build-cpp.sh
 node scripts/golden-runner.mjs [--cases <path>] <command> [args...]
 # e.g.
-node scripts/golden-runner.mjs build/sextant-detect
+node scripts/golden-runner.mjs build/sextant
 ```
 
 The runner prints one `ok`/`FAIL` line per case and exits nonzero if any case
@@ -133,5 +133,5 @@ differs from its golden expected result.
 To benchmark a command over the same fixtures without comparing outputs:
 
 ```sh
-node scripts/benchmark.mjs build/sextant-detect
+node scripts/benchmark.mjs build/sextant
 ```

@@ -11,7 +11,7 @@ mkdir -p "$build"
 "$build/sextant-doctest" --no-version
 
 gcovr --root "$root" \
-  --filter 'src/sextant-detect.cpp' \
+  --filter 'src/sextant.cpp' \
   --exclude-throw-branches --exclude-unreachable-branches \
   --fail-under-line 100 --fail-under-branch 100 --fail-under-function 100 \
   --txt-metric line --txt --print-summary
