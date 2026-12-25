@@ -131,3 +131,15 @@ sh scripts/golden-runner.sh build/sextant
 The runner prints one `ok`/`FAIL` line per case and exits nonzero if any case
 differs from its golden expected result. Matrix array elements are normalized
 before comparison so discovery order does not affect results.
+
+## CI and releases
+
+Gitea Actions runs `sh scripts/test.sh` for every pull request via
+`.gitea/workflows/pull-request.yml`.
+
+Publishing a release runs the same tests, builds the binary with
+`scripts/build-cpp.sh`, and attaches these assets to the release via
+`.gitea/workflows/release.yml`:
+
+- `sextant-linux-amd64`
+- `sextant-linux-amd64.sha256`

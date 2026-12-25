@@ -1,0 +1,65 @@
+name: Release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install build and test dependencies
+        run: |
+          if [ "$(id -u)" -eq 0 ]; then
+            apt-get update
+            apt-get install -y g++ doctest-dev curl jq
+          else
+            sudo apt-get update
+            sudo apt-get install -y g++ doctest-dev curl jq
+          fi
+
+      - name: Run tests
+        run: sh scripts/test.sh
+
+      - name: Build release binary
+        run: |
+          arch=$(uname -m)
+          if [ "$arch" != "x86_64" ]; then
+            echo "expected x86_64 runner, got $arch" >&2
+            exit 1
+          fi
+          sh scripts/build-cpp.sh
+          cp build/sextant sextant-linux-amd64
+          sha256sum sextant-linux-amd64 > sextant-linux-amd64.sha256
+
+      - name: Upload release assets
+        env:
+          GITEA_TOKEN: ${{ secrets.GITEA_TOKEN }}
+          RELEASE_ID: ${{ gitea.event.release.id }}
+        run: |
+          set -eu
+          api="${{ gitea.server_url }}/api/v1/repos/${{ gitea.repository }}"
+          auth="Authorization: token $GITEA_TOKEN"
+
+          for asset in sextant-linux-amd64 sextant-linux-amd64.sha256; do
+            response=$(curl --fail-with-body -sS -H "$auth" \
+              "$api/releases/$RELEASE_ID/assets")
+            existing=$(printf '%s' "$response" |
+              jq -r --arg name "$asset" \
+                '.[]? | select(.name == $name) | .id')
+            for id in $existing; do
+              curl --fail-with-body -sS -X DELETE -H "$auth" \
+                -o /dev/null \
+                "$api/releases/$RELEASE_ID/assets/$id"
+            done
+
+            curl --fail-with-body -sS -X POST -H "$auth" \
+              -F "attachment=@$asset" \
+              "$api/releases/$RELEASE_ID/assets?name=$asset"
+          done
