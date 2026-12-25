@@ -4,6 +4,7 @@
 #define SEXTANT_TESTING
 #include "../src/sextant-detect.cpp"
 
+#include <algorithm>
 #include <map>
 #include <sstream>
 
@@ -60,6 +61,11 @@ std::vector<std::string> routeText(const std::string &text,
     return routePullRequest(input, root, err);
 }
 
+std::vector<std::string> sorted(std::vector<std::string> values) {
+    std::sort(values.begin(), values.end());
+    return values;
+}
+
 } // namespace
 
 TEST_CASE("jsonQuote escapes JSON control and special characters") {
@@ -84,15 +90,16 @@ TEST_CASE("isFile recognizes regular files only") {
     CHECK_FALSE(isFile(dir.path()));
 }
 
-TEST_CASE("discoverSubprojects finds sorted directories with tier1.sh") {
+TEST_CASE("discoverSubprojects finds directories with tier1.sh") {
     TempDir dir;
     makeProject(dir.path(), "sloop");
     makeProject(dir.path(), "Catalyst");
     writeText(dir.path() / "docs" / "test" / "tier2.sh", "#!/bin/sh\n");
     writeText(dir.path() / "README.md", "readme\n");
 
-    CHECK(discoverSubprojects(dir.path()) ==
-          std::vector<std::string>{"Catalyst", "sloop"});
+    auto discovered = discoverSubprojects(dir.path());
+    std::sort(discovered.begin(), discovered.end());
+    CHECK(discovered == std::vector<std::string>{"Catalyst", "sloop"});
     CHECK(discoverSubprojects(dir.path() / "missing").empty());
 }
 
@@ -137,18 +144,18 @@ TEST_CASE("selectAllSubprojects discovers projects and fails when empty") {
         SextantError);
 }
 
-TEST_CASE("routePullRequest parses stdin lines and skips repeats and lib") {
+TEST_CASE("routePullRequest parses sorted stdin lines and skips repeats and lib") {
     TempDir dir;
     makeProject(dir.path(), "Catalyst");
     makeProject(dir.path(), "sloop");
     std::ostringstream err;
     const auto targets = routeText(
-        "sloop/a.cpp\r\n"
-        "sloop/b.cpp\n"
+        "Catalyst/a.cpp\r\n"
+        "Catalyst/b.cpp\n"
         "\n"
-        "Catalyst/a.cpp\n"
-        "sloop/c.cpp\n"
-        "Catalyst/b.cpp\n",
+        "lib/SDL/README\n"
+        "sloop/a.cpp\n"
+        "sloop/b.cpp\n",
         dir.path(), err);
     CHECK(targets == std::vector<std::string>{"Catalyst", "sloop"});
     CHECK(err.str().empty());
@@ -161,17 +168,19 @@ TEST_CASE("routePullRequest handles warnings, lib-only, and empty stdin") {
     const std::vector<std::string> projects = {"Catalyst", "sloop"};
 
     std::ostringstream rootErr;
-    CHECK(routeText("README.md\n", dir.path(), rootErr) == projects);
+    CHECK(sorted(routeText("README.md\n", dir.path(), rootErr)) == projects);
     CHECK(rootErr.str() ==
           "sextant: README.md: not under a subproject directory; selecting "
           "all subprojects\n");
 
     std::ostringstream absoluteErr;
-    CHECK(routeText("/absolute\n", dir.path(), absoluteErr) == projects);
+    CHECK(sorted(routeText("/absolute\n", dir.path(), absoluteErr)) ==
+          projects);
     CHECK(absoluteErr.str().find("/absolute") != std::string::npos);
 
     std::ostringstream unknownErr;
-    CHECK(routeText("docs/guide.md\n", dir.path(), unknownErr) == projects);
+    CHECK(sorted(routeText("docs/guide.md\n", dir.path(), unknownErr)) ==
+          projects);
     CHECK(unknownErr.str() ==
           "sextant: docs/guide.md: docs/test/tier1.sh does not exist; "
           "selecting all subprojects\n");
@@ -181,11 +190,11 @@ TEST_CASE("routePullRequest handles warnings, lib-only, and empty stdin") {
     CHECK(libErr.str().empty());
 
     std::ostringstream emptyErr;
-    CHECK(routeText("", dir.path(), emptyErr) == projects);
+    CHECK(sorted(routeText("", dir.path(), emptyErr)) == projects);
     CHECK(emptyErr.str().empty());
 
     std::ostringstream blankErr;
-    CHECK(routeText("\n", dir.path(), blankErr) == projects);
+    CHECK(sorted(routeText("\n", dir.path(), blankErr)) == projects);
     CHECK(blankErr.str().empty());
 }
 
@@ -200,7 +209,6 @@ TEST_CASE("routePullRequest fails when no projects exist for a warning") {
 
 TEST_CASE("detect routes non-PR events and writes outputs") {
     TempDir dir;
-    makeProject(dir.path(), "sloop");
     makeProject(dir.path(), "Catalyst");
     const fs::path output = dir.path() / "github-output";
     writeText(output, "existing=1\n");
@@ -211,14 +219,14 @@ TEST_CASE("detect routes non-PR events and writes outputs") {
         envFrom({{"EVENT_NAME", "release"}, {"GITHUB_OUTPUT", output.string()}});
     detect({dir.path(), env, input, out, err});
     CHECK(out.str() ==
-          "sextant: event=release level=5 matrix=[\"Catalyst\",\"sloop\"]\n");
+          "sextant: event=release level=5 matrix=[\"Catalyst\"]\n");
     CHECK(err.str().empty());
     std::ifstream file(output);
     const std::string contents((std::istreambuf_iterator<char>(file)),
                                std::istreambuf_iterator<char>());
     CHECK(contents ==
           "existing=1\n"
-          "matrix=[\"Catalyst\",\"sloop\"]\n"
+          "matrix=[\"Catalyst\"]\n"
           "level=5\n"
           "has_work=true\n");
 }
@@ -226,8 +234,9 @@ TEST_CASE("detect routes non-PR events and writes outputs") {
 TEST_CASE("detect routes PRs from stdin, including empty selections") {
     TempDir dir;
     makeProject(dir.path(), "Catalyst");
+    makeProject(dir.path(), "sloop");
     const fs::path output = dir.path() / "github-output";
-    std::istringstream input("Catalyst/a.cpp\n");
+    std::istringstream input("Catalyst/a.cpp\nsloop/b.cpp\n");
     std::ostringstream out;
     std::ostringstream err;
     const EnvLookup env = envFrom({{"EVENT_NAME", "pull_request"},
@@ -235,11 +244,13 @@ TEST_CASE("detect routes PRs from stdin, including empty selections") {
                                    {"GITHUB_OUTPUT", output.string()}});
     detect({dir.path(), env, input, out, err});
     CHECK(out.str() ==
-          "sextant: event=pull_request level=3 matrix=[\"Catalyst\"]\n");
+          "sextant: event=pull_request level=3 "
+          "matrix=[\"Catalyst\",\"sloop\"]\n");
     std::ifstream file(output);
     const std::string contents((std::istreambuf_iterator<char>(file)),
                                std::istreambuf_iterator<char>());
-    CHECK(contents == "matrix=[\"Catalyst\"]\nlevel=3\nhas_work=true\n");
+    CHECK(contents ==
+          "matrix=[\"Catalyst\",\"sloop\"]\nlevel=3\nhas_work=true\n");
 
     const fs::path emptyOutput = dir.path() / "github-output-empty";
     std::istringstream libInput("lib/SDL/README\n");

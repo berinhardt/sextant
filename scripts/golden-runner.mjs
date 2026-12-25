@@ -175,6 +175,35 @@ export function runGoldenCase(
   }
 }
 
+function canonicalMatrix(matrix) {
+  try {
+    const values = JSON.parse(matrix);
+    if (Array.isArray(values)) {
+      return JSON.stringify([...values].sort());
+    }
+  } catch {
+    // Leave non-JSON values unchanged.
+  }
+  return matrix;
+}
+
+export function normalizeResult(result) {
+  const normalized = { ...result };
+  if (typeof normalized.stdout === "string") {
+    normalized.stdout = normalized.stdout.replace(
+      /matrix=(\[[^\n]*\])/g,
+      (_, matrix) => `matrix=${canonicalMatrix(matrix)}`,
+    );
+  }
+  if (normalized.outputs?.matrix !== undefined) {
+    normalized.outputs = {
+      ...normalized.outputs,
+      matrix: canonicalMatrix(normalized.outputs.matrix),
+    };
+  }
+  return normalized;
+}
+
 function formatValue(value) {
   return value === undefined ? "<missing>" : JSON.stringify(value);
 }
@@ -218,7 +247,10 @@ export function runGoldenCases({
         stderr.write(`FAIL ${testCase.name}\n  ${error.message}\n`);
         continue;
       }
-      const problems = mismatches(actual, testCase.expected);
+      const problems = mismatches(
+        normalizeResult(actual),
+        normalizeResult(testCase.expected),
+      );
       if (problems.length > 0) {
         failed += 1;
         stderr.write(`FAIL ${testCase.name}\n${problems.join("\n")}\n`);

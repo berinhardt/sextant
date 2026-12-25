@@ -8,6 +8,7 @@ import {
   createFixtureCache,
   defaultCasesPath,
   loadCases,
+  normalizeResult,
   runGoldenCase,
 } from "../scripts/golden-runner.mjs";
 
@@ -32,7 +33,10 @@ for (const testCase of cases) {
       args: [],
       fixtureCache,
     });
-    assert.deepEqual(actual, testCase.expected);
+    assert.deepEqual(
+      normalizeResult(actual),
+      normalizeResult(testCase.expected),
+    );
   });
 }
 

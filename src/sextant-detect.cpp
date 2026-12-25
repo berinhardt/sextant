@@ -1,4 +1,3 @@
-#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
@@ -86,7 +85,6 @@ static std::vector<std::string> discoverSubprojects(const fs::path &root) {
             subprojects.push_back(entry.path().filename().string());
         }
     }
-    std::sort(subprojects.begin(), subprojects.end());
     return subprojects;
 }
 
@@ -156,10 +154,7 @@ routePullRequest(std::istream &input, const fs::path &root,
             continue;
         }
         if (isFile(root / candidate / "test" / "tier1.sh")) {
-            if (std::find(targets.begin(), targets.end(), candidate) ==
-                targets.end()) {
-                targets.push_back(candidate);
-            }
+            targets.push_back(candidate);
             lastSubproject = candidate;
         } else {
             err << "sextant: " << changedPath << ": " << candidate
@@ -173,8 +168,6 @@ routePullRequest(std::istream &input, const fs::path &root,
     }
     if (targets.empty()) {
         (void)selectAllSubprojects(root);
-    } else {
-        std::sort(targets.begin(), targets.end());
     }
     return targets;
 }

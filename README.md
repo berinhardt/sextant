@@ -80,19 +80,23 @@ Unsupported events and invalid dispatch levels fail the job.
 - Non-PR events select all subprojects and ignore stdin.
 - For pull requests, newline-separated changed paths are read from stdin
   (CRLF line endings and blank lines are tolerated).
+- **Input contract:** the stdin paths must be sorted by path, as produced by
+  `git diff --name-only`. Routing relies on sorted groups to skip already
+  accepted subprojects without duplicate checks.
 - Empty stdin selects all subprojects.
 - Subproject discovery is lazy: project directories are scanned only when all
   subprojects are needed. Normal PR routing only checks
   `./<candidate>/test/tier1.sh` for changed candidates.
 - For each changed path, its first directory is the candidate subproject:
   - `lib/...` is skipped.
-  - Consecutive paths from the same already-accepted subproject are skipped.
+  - Repeated paths from the same accepted subproject are skipped.
   - If `<candidate>/test/tier1.sh` does not exist (including root-level files
     and paths such as `docs/guide.md`), the script warns and selects all
     subprojects.
   - Otherwise the candidate is added to the selection.
-- Selected subprojects are sorted before output. A lib-only diff produces
-  `matrix=[]` and `has_work=false`.
+- PR targets preserve sorted diff order. Discovery order for select-all paths
+  follows filesystem iteration order and is not guaranteed sorted. A lib-only
+  diff produces `matrix=[]` and `has_work=false`.
 
 ## Tests
 
