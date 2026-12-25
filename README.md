@@ -18,7 +18,7 @@ The implementation lives in `src/sextant-detect.cpp` and builds to
 ## Build and usage
 
 ```sh
-npm run build:cpp
+sh scripts/build-cpp.sh
 
 EVENT_NAME=pull_request \
 PR_BASE_REF=develop \
@@ -41,7 +41,7 @@ of the existing `detect` job), then run the binary from the repository root:
     PR_HEAD_SHA: ${{ gitea.event.pull_request.head.sha }}
     INPUT_LEVEL: ${{ inputs.level }}
   run: |
-    npm run build:cpp
+    sh scripts/build-cpp.sh
     build/sextant-detect
 ```
 
@@ -94,12 +94,11 @@ Unsupported events and invalid dispatch levels fail the job.
 ## Tests
 
 ```sh
-npm test
-npm run check
+node --test
 ```
 
-`npm test` builds `sextant-detect` and runs every golden input → output case
-in `test/golden/cases.json` against it.
+`node --test` builds `sextant-detect` and runs every golden input → output
+case in `test/golden/cases.json` against it.
 
 Each golden case provides a fixture repository (`projects`, `extraFiles`,
 `changes`, `originRefs`), environment variables (`$BASE` and `$HEAD` expand to
@@ -110,10 +109,10 @@ Run the golden set against any command (executed with the fixture repo as its
 working directory):
 
 ```sh
-npm run golden -- build/sextant-detect
-npm run golden:cpp
-# or
-node scripts/golden-runner.js [--cases <path>] <command> [args...]
+sh scripts/build-cpp.sh
+node scripts/golden-runner.mjs [--cases <path>] <command> [args...]
+# e.g.
+node scripts/golden-runner.mjs build/sextant-detect
 ```
 
 The runner prints one `ok`/`FAIL` line per case and exits nonzero if any case
@@ -122,5 +121,5 @@ differs from its golden expected result.
 To benchmark a command over the same fixtures without comparing outputs:
 
 ```sh
-npm run benchmark -- build/sextant-detect
+node scripts/benchmark.mjs build/sextant-detect
 ```

@@ -8,7 +8,7 @@ import {
   defaultCasesPath,
   loadCases,
   runGoldenCase,
-} from "./golden-runner.js";
+} from "./golden-runner.mjs";
 
 function parseCliArgs(argv) {
   let casesPath = defaultCasesPath;

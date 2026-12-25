@@ -9,10 +9,10 @@ import {
   defaultCasesPath,
   loadCases,
   runGoldenCase,
-} from "../scripts/golden-runner.js";
+} from "../scripts/golden-runner.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const runnerPath = join(here, "..", "scripts", "golden-runner.js");
+const runnerPath = join(here, "..", "scripts", "golden-runner.mjs");
 const buildCppPath = join(here, "..", "scripts", "build-cpp.sh");
 const binPath = join(here, "..", "build", "sextant-detect");
 const cases = loadCases(defaultCasesPath);
