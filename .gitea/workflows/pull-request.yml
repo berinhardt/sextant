@@ -1,0 +1,27 @@
+name: Pull Request Tests
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install build and test dependencies
+        run: |
+          if [ "$(id -u)" -eq 0 ]; then
+            apt-get update
+            apt-get install -y g++ doctest-dev
+          else
+            sudo apt-get update
+            sudo apt-get install -y g++ doctest-dev
+          fi
+
+      - name: Run tests
+        run: sh scripts/test.sh
