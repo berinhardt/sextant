@@ -12,8 +12,7 @@ The implementation lives in `src/sextant.cpp` and builds to
 ## Requirements
 
 - C++20 compiler
-- Node.js 20+ (for the golden test harness and runner)
-- doctest and gcovr (`doctest-dev`, `gcovr`) for the C++ test suite
+- doctest (`doctest-dev`) for the C++ test suite
 - `git` available on `PATH`
 
 ## Build and usage
@@ -101,37 +100,34 @@ Unsupported events and invalid dispatch levels fail the job.
 ## Tests
 
 ```sh
-node --test
-sh scripts/test-cpp-coverage.sh
+sh scripts/test.sh
 ```
 
-`node --test` builds `sextant`, runs every golden input → output case
-in `test/golden/cases.json` against it, and runs the doctest coverage suite.
+`sh scripts/test.sh` builds `sextant`, runs the doctest suite in
+`test/sextant-doctest.cpp`, runs every golden input → output case against the
+binary, and checks the golden runner CLI.
 
-`sh scripts/test-cpp-coverage.sh` builds and runs the doctest suite in
-`test/sextant-doctest.cpp` with GCC coverage instrumentation and enforces 100%
-line, branch, and function coverage for `src/sextant.cpp` via gcovr
-(excluding compiler-generated throw/unreachable branches).
+`sh scripts/test-cpp.sh` builds and runs only the doctest suite.
 
-Each golden case provides a fixture directory (`projects`, `extraFiles`),
-environment variables, `stdin` input, and the exact expected process result
-(`exitCode`, `stdout`, `stderr`, and `GITHUB_OUTPUT` values).
+Each golden case lives in `test/golden/cases/<case-name>/`:
+
+- `repo/` — fixture working tree copied for the run
+- `env` — optional `KEY=VALUE` environment overrides
+- `stdin` — optional stdin input
+- `no-output` — optional marker to leave `GITHUB_OUTPUT` unset
+- `expected/exit-code`, `expected/stdout`, `expected/stderr`
+- `expected/outputs` — optional; absent means no output file should be written
 
 Run the golden set against any command (executed with the fixture repo as its
 working directory):
 
 ```sh
 sh scripts/build-cpp.sh
-node scripts/golden-runner.mjs [--cases <path>] <command> [args...]
+sh scripts/golden-runner.sh [--cases <dir>] <command> [args...]
 # e.g.
-node scripts/golden-runner.mjs build/sextant
+sh scripts/golden-runner.sh build/sextant
 ```
 
 The runner prints one `ok`/`FAIL` line per case and exits nonzero if any case
-differs from its golden expected result.
-
-To benchmark a command over the same fixtures without comparing outputs:
-
-```sh
-node scripts/benchmark.mjs build/sextant
-```
+differs from its golden expected result. Matrix array elements are normalized
+before comparison so discovery order does not affect results.
