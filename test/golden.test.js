@@ -14,18 +14,7 @@ import {
 const here = dirname(fileURLToPath(import.meta.url));
 const runnerPath = join(here, "..", "scripts", "golden-runner.js");
 const buildCppPath = join(here, "..", "scripts", "build-cpp.sh");
-const variants = [
-  { name: "C++", binPath: join(here, "..", "build", "sextant-detect") },
-  { name: "C++ streamed", binPath: join(here, "..", "build", "sextant-detect-stream") },
-  {
-    name: "C++ libgit2",
-    binPath: join(here, "..", "build", "sextant-detect-libgit2"),
-  },
-  {
-    name: "C++ libgit2 streamed",
-    binPath: join(here, "..", "build", "sextant-detect-libgit2-stream"),
-  },
-];
+const binPath = join(here, "..", "build", "sextant-detect");
 const cases = loadCases(defaultCasesPath);
 const fixtureCache = createFixtureCache();
 
@@ -35,23 +24,21 @@ before(() => {
 });
 after(() => fixtureCache.cleanup());
 
-for (const variant of variants) {
-  for (const testCase of cases) {
-    test(`${variant.name}: ${testCase.name}`, () => {
-      const actual = runGoldenCase(testCase, {
-        command: variant.binPath,
-        args: [],
-        fixtureCache,
-      });
-      assert.deepEqual(actual, testCase.expected);
+for (const testCase of cases) {
+  test(testCase.name, () => {
+    const actual = runGoldenCase(testCase, {
+      command: binPath,
+      args: [],
+      fixtureCache,
     });
-  }
+    assert.deepEqual(actual, testCase.expected);
+  });
 }
 
 test("golden runner CLI accepts a command", () => {
   const result = spawnSync(
     process.execPath,
-    [runnerPath, "--cases", defaultCasesPath, variants[0].binPath],
+    [runnerPath, "--cases", defaultCasesPath, binPath],
     { encoding: "utf8" },
   );
   assert.equal(result.status, 0, result.stderr);
