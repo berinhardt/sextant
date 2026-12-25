@@ -2,7 +2,7 @@
 #include <doctest/doctest.h>
 
 #define SEXTANT_TESTING
-#include "../src/sextant-detect.cpp"
+#include "../src/sextant.cpp"
 
 #include <algorithm>
 #include <map>
