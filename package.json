@@ -12,7 +12,9 @@
     "golden": "node scripts/golden-runner.js",
     "golden:js": "node scripts/golden-runner.js node bin/sextant-detect.js",
     "golden:python": "node scripts/golden-runner.js python3 bin/sextant-detect.py",
-    "check": "node --check src/detect.js && node --check bin/sextant-detect.js && node --check scripts/golden-runner.js && node --check test/golden.test.js"
+    "build:cpp": "sh scripts/build-cpp.sh",
+    "golden:cpp": "sh scripts/build-cpp.sh && node scripts/golden-runner.js build/sextant-detect",
+    "check": "node --check src/detect.js && node --check bin/sextant-detect.js && node --check scripts/golden-runner.js && node --check test/golden.test.js && sh -n scripts/build-cpp.sh"
   },
   "engines": {
     "node": ">=20"
