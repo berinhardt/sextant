@@ -13,6 +13,7 @@ import {
 
 const here = dirname(fileURLToPath(import.meta.url));
 const binPath = join(here, "..", "bin", "sextant-detect.js");
+const pythonBinPath = join(here, "..", "bin", "sextant-detect.py");
 const runnerPath = join(here, "..", "scripts", "golden-runner.js");
 const cases = loadCases(defaultCasesPath);
 
@@ -34,6 +35,16 @@ test("golden runner CLI accepts a command", () => {
   const result = spawnSync(
     process.execPath,
     [runnerPath, "--cases", defaultCasesPath, process.execPath, binPath],
+    { encoding: "utf8" },
+  );
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, new RegExp(`golden: ${cases.length} passed, 0 failed\\n$`));
+});
+
+test("Python implementation passes the golden set", () => {
+  const result = spawnSync(
+    process.execPath,
+    [runnerPath, "--cases", defaultCasesPath, "python3", pythonBinPath],
     { encoding: "utf8" },
   );
   assert.equal(result.status, 0, result.stderr);

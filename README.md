@@ -1,14 +1,17 @@
 # sextant
 
-Zero-dependency Node.js change router for the HomeLab CI `detect` job.
+Zero-dependency change router for the HomeLab CI `detect` job, implemented in
+both Node.js (`bin/sextant-detect.js`) and Python (`bin/sextant-detect.py`).
 
 It discovers subprojects, determines the maximum CI tier from the triggering
 event, routes a pull request diff to the affected subprojects, and writes the
-`matrix`, `level`, and `has_work` step outputs to `GITHUB_OUTPUT`.
+`matrix`, `level`, and `has_work` step outputs to `GITHUB_OUTPUT`. Both
+implementations pass the same golden suite.
 
 ## Requirements
 
 - Node.js 20+
+- Python 3.9+ (for the Python implementation)
 - `git` available on `PATH`
 
 ## Usage
@@ -37,6 +40,9 @@ PR_BASE_SHA=<base-sha> \
 PR_HEAD_SHA=<head-sha> \
 GITHUB_OUTPUT=/tmp/ci-output \
 node bin/sextant-detect.js
+
+# Python equivalent
+python3 bin/sextant-detect.py
 ```
 
 `GITHUB_OUTPUT` is required; the script appends:
@@ -105,6 +111,8 @@ working directory):
 
 ```sh
 npm run golden -- node "$PWD/bin/sextant-detect.js"
+npm run golden:js
+npm run golden:python
 # or
 node scripts/golden-runner.js [--cases <path>] <command> [args...]
 ```

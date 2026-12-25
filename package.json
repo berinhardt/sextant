@@ -10,6 +10,8 @@
   "scripts": {
     "test": "node --test --experimental-test-coverage --test-coverage-include='src/**' --test-coverage-include='bin/**' --test-coverage-lines=100 --test-coverage-functions=100 --test-coverage-branches=100",
     "golden": "node scripts/golden-runner.js",
+    "golden:js": "node scripts/golden-runner.js node bin/sextant-detect.js",
+    "golden:python": "node scripts/golden-runner.js python3 bin/sextant-detect.py",
     "check": "node --check src/detect.js && node --check bin/sextant-detect.js && node --check scripts/golden-runner.js && node --check test/golden.test.js"
   },
   "engines": {
