@@ -6,7 +6,13 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { computeLevel, detect, discoverSubprojects } from "../src/detect.js";
+import {
+  computeLevel,
+  detect,
+  discoverSubprojects,
+  formatError,
+  writeOutputs,
+} from "../src/detect.js";
 
 const binPath = join(dirname(fileURLToPath(import.meta.url)), "..", "bin", "sextant-detect.js");
 const ZERO_SHA = "0".repeat(40);
@@ -89,6 +95,16 @@ test("discovers top-level directories containing test/tier1.sh", (t) => {
   writeFile(root, "notes.txt", "not a directory\n");
 
   assert.deepEqual(discoverSubprojects(root), ["Catalyst", "sloop"]);
+});
+
+test("formats Error and non-Error failures", () => {
+  assert.equal(formatError(new Error("boom")), "boom");
+  assert.equal(formatError("plain failure"), "plain failure");
+});
+
+test("writeOutputs requires GITHUB_OUTPUT", () => {
+  assert.throws(() => writeOutputs("", { matrix: "[]" }), /GITHUB_OUTPUT is not set/);
+  assert.throws(() => writeOutputs(undefined, { matrix: "[]" }), /GITHUB_OUTPUT is not set/);
 });
 
 test("computes levels from event and base branch", () => {
@@ -200,6 +216,38 @@ test("skips lib changes", (t) => {
   assert.equal(mixed.outputs.has_work, "true");
 });
 
+test("uses HEAD when the PR head SHA is omitted", (t) => {
+  const { root, base } = makeRepo();
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  commit(root, { "sloop/src/main.cpp": "changed\n" });
+
+  const result = runDetect(root, {
+    EVENT_NAME: "pull_request",
+    PR_BASE_REF: "develop",
+    PR_BASE_SHA: base,
+  });
+
+  assert.equal(result.outputs.matrix, JSON.stringify(["sloop"]));
+});
+
+test("fails when git cannot resolve HEAD", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "sextant-nogit-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  writeFile(root, "Catalyst/test/tier1.sh", "#!/bin/sh\n");
+
+  assert.throws(
+    () =>
+      detect({
+        root,
+        env: { EVENT_NAME: "pull_request", PR_BASE_REF: "develop" },
+        outputPath: join(root, "output"),
+        warn: () => {},
+        log: () => {},
+      }),
+    /git rev-parse HEAD failed/,
+  );
+});
+
 test("selects all subprojects for an empty or unavailable diff", (t) => {
   const { root, base } = makeRepo();
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -219,6 +267,22 @@ test("selects all subprojects for an empty or unavailable diff", (t) => {
     PR_HEAD_SHA: base,
   });
   assert.equal(missing.outputs.matrix, JSON.stringify(["Catalyst", "SDL3MCP", "sloop"]));
+
+  const invalidBase = runDetect(root, {
+    EVENT_NAME: "pull_request",
+    PR_BASE_REF: "develop",
+    PR_BASE_SHA: "deadbeef",
+    PR_HEAD_SHA: base,
+  });
+  assert.equal(invalidBase.outputs.matrix, JSON.stringify(["Catalyst", "SDL3MCP", "sloop"]));
+
+  const noBaseRef = runDetect(root, {
+    EVENT_NAME: "pull_request",
+    PR_BASE_SHA: "deadbeef",
+    PR_HEAD_SHA: base,
+  });
+  assert.equal(noBaseRef.outputs.matrix, JSON.stringify(["Catalyst", "SDL3MCP", "sloop"]));
+  assert.equal(noBaseRef.outputs.level, "2");
 });
 
 test("falls back to origin/<base_ref> when base SHA is unavailable", (t) => {
@@ -271,6 +335,62 @@ test("fails when no subprojects are discovered or the event is unsupported", (t)
     () => runDetect(root, { EVENT_NAME: "push" }),
     /unsupported/,
   );
+  assert.throws(
+    () => runDetect(root, {}),
+    /unsupported/,
+  );
+});
+
+test("uses default logger and warning functions", (t) => {
+  const { root, base } = makeRepo();
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const head = commit(root, { "README.md": "changed\n" });
+  const outputPath = join(root, "..", `${Date.now()}-logger.output`);
+  t.after(() => rmSync(outputPath, { force: true }));
+
+  const logs = [];
+  const warnings = [];
+  const originalLog = console.log;
+  const originalWarn = console.warn;
+  console.log = (message) => logs.push(message);
+  console.warn = (message) => warnings.push(message);
+  t.after(() => {
+    console.log = originalLog;
+    console.warn = originalWarn;
+  });
+
+  detect({
+    root,
+    env: {
+      EVENT_NAME: "pull_request",
+      PR_BASE_REF: "develop",
+      PR_BASE_SHA: base,
+      PR_HEAD_SHA: head,
+    },
+    outputPath,
+  });
+
+  assert.equal(logs.length, 1);
+  assert.match(logs[0], /^sextant: event=pull_request level=3/);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /README\.md/);
+});
+
+test("CLI reports errors", (t) => {
+  const { root } = makeRepo();
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const outputPath = join(root, "..", `${Date.now()}-cli-error.output`);
+
+  const result = spawnSync(process.execPath, [binPath], {
+    cwd: root,
+    encoding: "utf8",
+    env: { ...process.env, EVENT_NAME: "push", GITHUB_OUTPUT: outputPath },
+  });
+  t.after(() => rmSync(outputPath, { force: true }));
+
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /sextant: unsupported workflow event: "push"/);
+  assert.equal(result.stdout, "");
 });
 
 test("CLI writes outputs to GITHUB_OUTPUT", (t) => {

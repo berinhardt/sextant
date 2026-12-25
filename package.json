@@ -8,7 +8,7 @@
     "sextant-detect": "./bin/sextant-detect.js"
   },
   "scripts": {
-    "test": "node --test",
+    "test": "node --test --experimental-test-coverage --test-coverage-include='src/**' --test-coverage-include='bin/**' --test-coverage-lines=100 --test-coverage-functions=100 --test-coverage-branches=100",
     "check": "node --check src/detect.js && node --check bin/sextant-detect.js && node --check test/detect.test.js"
   },
   "engines": {

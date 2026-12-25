@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { detect } from "../src/detect.js";
+import { detect, formatError } from "../src/detect.js";
 
 try {
   detect({
@@ -8,7 +8,6 @@ try {
     outputPath: process.env.GITHUB_OUTPUT,
   });
 } catch (error) {
-  const message = error instanceof Error ? error.message : String(error);
-  console.error(`sextant: ${message}`);
+  console.error(`sextant: ${formatError(error)}`);
   process.exitCode = 1;
 }

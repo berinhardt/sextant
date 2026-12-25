@@ -108,6 +108,10 @@ function routePullRequest({ root, subprojects, baseRef, baseSha, headSha, warn }
   return subprojects.filter((subproject) => selected.has(subproject));
 }
 
+export function formatError(error) {
+  return error instanceof Error ? error.message : String(error);
+}
+
 export function writeOutputs(outputPath, values) {
   if (!outputPath) {
     throw new Error("GITHUB_OUTPUT is not set");

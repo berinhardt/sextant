@@ -91,3 +91,6 @@ Unsupported events and invalid dispatch levels fail the job.
 npm test
 npm run check
 ```
+
+`npm test` enforces 100% line, branch, and function coverage for `src/` and
+`bin/`.
