@@ -3,46 +3,62 @@
     {
       "name": "release-runs-all-subprojects",
       "input": {
-        "projects": ["Catalyst", "SDL3MCP", "sloop"],
-        "env": { "EVENT_NAME": "release" }
+        "projects": [
+          "Catalyst",
+          "SDL3MCP",
+          "sloop"
+        ],
+        "env": {
+          "EVENT_NAME": "release"
+        }
       },
       "expected": {
+        "exitCode": 0,
+        "stdout": "sextant: event=release level=5 matrix=[\"Catalyst\",\"SDL3MCP\",\"sloop\"]\n",
+        "stderr": "",
         "outputs": {
           "matrix": "[\"Catalyst\",\"SDL3MCP\",\"sloop\"]",
           "level": "5",
           "has_work": "true"
-        },
-        "warnings": [],
-        "log": [
-          "sextant: event=release level=5 matrix=[\"Catalyst\",\"SDL3MCP\",\"sloop\"]"
-        ]
+        }
       }
     },
     {
       "name": "discovers-only-directories-with-test-tier1",
       "input": {
-        "projects": ["Catalyst"],
+        "projects": [
+          "Catalyst"
+        ],
         "extraFiles": {
           "docs/test/tier2.sh": "#!/bin/sh\n",
           "notes.txt": "not a directory\n"
         },
-        "env": { "EVENT_NAME": "release" }
+        "env": {
+          "EVENT_NAME": "release"
+        }
       },
       "expected": {
+        "exitCode": 0,
+        "stdout": "sextant: event=release level=5 matrix=[\"Catalyst\"]\n",
+        "stderr": "",
         "outputs": {
           "matrix": "[\"Catalyst\"]",
           "level": "5",
           "has_work": "true"
-        },
-        "warnings": [],
-        "log": ["sextant: event=release level=5 matrix=[\"Catalyst\"]"]
+        }
       }
     },
     {
       "name": "pull-request-to-develop-routes-one-subproject",
       "input": {
-        "projects": ["Catalyst", "SDL3MCP", "sloop"],
-        "changes": { "sloop/src/main.cpp": "changed\n" },
+        "projects": [
+          "Catalyst",
+          "SDL3MCP",
+          "sloop"
+        ],
+        "changes": {
+          "sloop/src/main.cpp": "changed\n"
+        },
         "env": {
           "EVENT_NAME": "pull_request",
           "PR_BASE_REF": "develop",
@@ -51,19 +67,24 @@
         }
       },
       "expected": {
+        "exitCode": 0,
+        "stdout": "sextant: event=pull_request level=3 matrix=[\"sloop\"]\n",
+        "stderr": "",
         "outputs": {
           "matrix": "[\"sloop\"]",
           "level": "3",
           "has_work": "true"
-        },
-        "warnings": [],
-        "log": ["sextant: event=pull_request level=3 matrix=[\"sloop\"]"]
+        }
       }
     },
     {
       "name": "pull-request-to-master-routes-multiple-subprojects-in-order",
       "input": {
-        "projects": ["Catalyst", "SDL3MCP", "sloop"],
+        "projects": [
+          "Catalyst",
+          "SDL3MCP",
+          "sloop"
+        ],
         "changes": {
           "sloop/src/main.cpp": "1\n",
           "SDL3MCP/src/main.cpp": "2\n"
@@ -76,22 +97,27 @@
         }
       },
       "expected": {
+        "exitCode": 0,
+        "stdout": "sextant: event=pull_request level=4 matrix=[\"SDL3MCP\",\"sloop\"]\n",
+        "stderr": "",
         "outputs": {
           "matrix": "[\"SDL3MCP\",\"sloop\"]",
           "level": "4",
           "has_work": "true"
-        },
-        "warnings": [],
-        "log": [
-          "sextant: event=pull_request level=4 matrix=[\"SDL3MCP\",\"sloop\"]"
-        ]
+        }
       }
     },
     {
       "name": "pull-request-to-other-base-uses-level-two",
       "input": {
-        "projects": ["Catalyst", "SDL3MCP", "sloop"],
-        "changes": { "Catalyst/src/main.cpp": "changed\n" },
+        "projects": [
+          "Catalyst",
+          "SDL3MCP",
+          "sloop"
+        ],
+        "changes": {
+          "Catalyst/src/main.cpp": "changed\n"
+        },
         "env": {
           "EVENT_NAME": "pull_request",
           "PR_BASE_REF": "feature/foo",
@@ -100,76 +126,107 @@
         }
       },
       "expected": {
+        "exitCode": 0,
+        "stdout": "sextant: event=pull_request level=2 matrix=[\"Catalyst\"]\n",
+        "stderr": "",
         "outputs": {
           "matrix": "[\"Catalyst\"]",
           "level": "2",
           "has_work": "true"
-        },
-        "warnings": [],
-        "log": ["sextant: event=pull_request level=2 matrix=[\"Catalyst\"]"]
+        }
       }
     },
     {
       "name": "workflow-dispatch-defaults-to-level-five",
       "input": {
-        "projects": ["Catalyst", "SDL3MCP", "sloop"],
-        "env": { "EVENT_NAME": "workflow_dispatch" }
+        "projects": [
+          "Catalyst",
+          "SDL3MCP",
+          "sloop"
+        ],
+        "env": {
+          "EVENT_NAME": "workflow_dispatch"
+        }
       },
       "expected": {
+        "exitCode": 0,
+        "stdout": "sextant: event=workflow_dispatch level=5 matrix=[\"Catalyst\",\"SDL3MCP\",\"sloop\"]\n",
+        "stderr": "",
         "outputs": {
           "matrix": "[\"Catalyst\",\"SDL3MCP\",\"sloop\"]",
           "level": "5",
           "has_work": "true"
-        },
-        "warnings": [],
-        "log": [
-          "sextant: event=workflow_dispatch level=5 matrix=[\"Catalyst\",\"SDL3MCP\",\"sloop\"]"
-        ]
+        }
       }
     },
     {
       "name": "workflow-dispatch-uses-provided-level",
       "input": {
-        "projects": ["Catalyst", "sloop"],
-        "env": { "EVENT_NAME": "workflow_dispatch", "INPUT_LEVEL": "2" }
+        "projects": [
+          "Catalyst",
+          "sloop"
+        ],
+        "env": {
+          "EVENT_NAME": "workflow_dispatch",
+          "INPUT_LEVEL": "2"
+        }
       },
       "expected": {
+        "exitCode": 0,
+        "stdout": "sextant: event=workflow_dispatch level=2 matrix=[\"Catalyst\",\"sloop\"]\n",
+        "stderr": "",
         "outputs": {
           "matrix": "[\"Catalyst\",\"sloop\"]",
           "level": "2",
           "has_work": "true"
-        },
-        "warnings": [],
-        "log": [
-          "sextant: event=workflow_dispatch level=2 matrix=[\"Catalyst\",\"sloop\"]"
-        ]
+        }
       }
     },
     {
       "name": "workflow-dispatch-rejects-zero-level",
       "input": {
-        "projects": ["Catalyst"],
-        "env": { "EVENT_NAME": "workflow_dispatch", "INPUT_LEVEL": "0" }
+        "projects": [
+          "Catalyst"
+        ],
+        "env": {
+          "EVENT_NAME": "workflow_dispatch",
+          "INPUT_LEVEL": "0"
+        }
       },
       "expected": {
-        "error": "invalid workflow_dispatch level: \"0\""
+        "exitCode": 1,
+        "stdout": "",
+        "stderr": "sextant: invalid workflow_dispatch level: \"0\"\n"
       }
     },
     {
       "name": "workflow-dispatch-rejects-non-numeric-level",
       "input": {
-        "projects": ["Catalyst"],
-        "env": { "EVENT_NAME": "workflow_dispatch", "INPUT_LEVEL": "abc" }
+        "projects": [
+          "Catalyst"
+        ],
+        "env": {
+          "EVENT_NAME": "workflow_dispatch",
+          "INPUT_LEVEL": "abc"
+        }
       },
       "expected": {
-        "error": "invalid workflow_dispatch level: \"abc\""
+        "exitCode": 1,
+        "stdout": "",
+        "stderr": "sextant: invalid workflow_dispatch level: \"abc\"\n"
       }
     },
     {
       "name": "root-file-warns-and-selects-all",
       "input": {
-        "projects": ["Catalyst", "SDL3MCP", "sloop"],
-        "changes": { "README.md": "changed\n" },
+        "projects": [
+          "Catalyst",
+          "SDL3MCP",
+          "sloop"
+        ],
+        "changes": {
+          "README.md": "changed\n"
+        },
         "env": {
           "EVENT_NAME": "pull_request",
           "PR_BASE_REF": "develop",
@@ -178,24 +235,27 @@
         }
       },
       "expected": {
+        "exitCode": 0,
+        "stdout": "sextant: event=pull_request level=3 matrix=[\"Catalyst\",\"SDL3MCP\",\"sloop\"]\n",
+        "stderr": "sextant: README.md: not under a subproject directory; selecting all subprojects\n",
         "outputs": {
           "matrix": "[\"Catalyst\",\"SDL3MCP\",\"sloop\"]",
           "level": "3",
           "has_work": "true"
-        },
-        "warnings": [
-          "sextant: README.md: not under a subproject directory; selecting all subprojects"
-        ],
-        "log": [
-          "sextant: event=pull_request level=3 matrix=[\"Catalyst\",\"SDL3MCP\",\"sloop\"]"
-        ]
+        }
       }
     },
     {
       "name": "unknown-directory-warns-and-selects-all",
       "input": {
-        "projects": ["Catalyst", "SDL3MCP", "sloop"],
-        "changes": { "docs/guide.md": "guide\n" },
+        "projects": [
+          "Catalyst",
+          "SDL3MCP",
+          "sloop"
+        ],
+        "changes": {
+          "docs/guide.md": "guide\n"
+        },
         "env": {
           "EVENT_NAME": "pull_request",
           "PR_BASE_REF": "develop",
@@ -204,24 +264,27 @@
         }
       },
       "expected": {
+        "exitCode": 0,
+        "stdout": "sextant: event=pull_request level=3 matrix=[\"Catalyst\",\"SDL3MCP\",\"sloop\"]\n",
+        "stderr": "sextant: docs/guide.md: docs/test/tier1.sh does not exist; selecting all subprojects\n",
         "outputs": {
           "matrix": "[\"Catalyst\",\"SDL3MCP\",\"sloop\"]",
           "level": "3",
           "has_work": "true"
-        },
-        "warnings": [
-          "sextant: docs/guide.md: docs/test/tier1.sh does not exist; selecting all subprojects"
-        ],
-        "log": [
-          "sextant: event=pull_request level=3 matrix=[\"Catalyst\",\"SDL3MCP\",\"sloop\"]"
-        ]
+        }
       }
     },
     {
       "name": "lib-only-change-selects-nothing",
       "input": {
-        "projects": ["Catalyst", "SDL3MCP", "sloop"],
-        "changes": { "lib/SDL/README": "submodule change\n" },
+        "projects": [
+          "Catalyst",
+          "SDL3MCP",
+          "sloop"
+        ],
+        "changes": {
+          "lib/SDL/README": "submodule change\n"
+        },
         "env": {
           "EVENT_NAME": "pull_request",
           "PR_BASE_REF": "develop",
@@ -230,19 +293,24 @@
         }
       },
       "expected": {
+        "exitCode": 0,
+        "stdout": "sextant: event=pull_request level=3 matrix=[]\n",
+        "stderr": "",
         "outputs": {
           "matrix": "[]",
           "level": "3",
           "has_work": "false"
-        },
-        "warnings": [],
-        "log": ["sextant: event=pull_request level=3 matrix=[]"]
+        }
       }
     },
     {
       "name": "lib-and-subproject-change-routes-subproject",
       "input": {
-        "projects": ["Catalyst", "SDL3MCP", "sloop"],
+        "projects": [
+          "Catalyst",
+          "SDL3MCP",
+          "sloop"
+        ],
         "changes": {
           "lib/SDL/README": "submodule change\n",
           "Catalyst/src/main.cpp": "changed\n"
@@ -255,19 +323,24 @@
         }
       },
       "expected": {
+        "exitCode": 0,
+        "stdout": "sextant: event=pull_request level=3 matrix=[\"Catalyst\"]\n",
+        "stderr": "",
         "outputs": {
           "matrix": "[\"Catalyst\"]",
           "level": "3",
           "has_work": "true"
-        },
-        "warnings": [],
-        "log": ["sextant: event=pull_request level=3 matrix=[\"Catalyst\"]"]
+        }
       }
     },
     {
       "name": "empty-diff-selects-all",
       "input": {
-        "projects": ["Catalyst", "SDL3MCP", "sloop"],
+        "projects": [
+          "Catalyst",
+          "SDL3MCP",
+          "sloop"
+        ],
         "env": {
           "EVENT_NAME": "pull_request",
           "PR_BASE_REF": "develop",
@@ -276,22 +349,27 @@
         }
       },
       "expected": {
+        "exitCode": 0,
+        "stdout": "sextant: event=pull_request level=3 matrix=[\"Catalyst\",\"SDL3MCP\",\"sloop\"]\n",
+        "stderr": "",
         "outputs": {
           "matrix": "[\"Catalyst\",\"SDL3MCP\",\"sloop\"]",
           "level": "3",
           "has_work": "true"
-        },
-        "warnings": [],
-        "log": [
-          "sextant: event=pull_request level=3 matrix=[\"Catalyst\",\"SDL3MCP\",\"sloop\"]"
-        ]
+        }
       }
     },
     {
       "name": "missing-base-sha-without-origin-ref-selects-all",
       "input": {
-        "projects": ["Catalyst", "SDL3MCP", "sloop"],
-        "changes": { "Catalyst/src/main.cpp": "changed\n" },
+        "projects": [
+          "Catalyst",
+          "SDL3MCP",
+          "sloop"
+        ],
+        "changes": {
+          "Catalyst/src/main.cpp": "changed\n"
+        },
         "env": {
           "EVENT_NAME": "pull_request",
           "PR_BASE_REF": "develop",
@@ -300,23 +378,30 @@
         }
       },
       "expected": {
+        "exitCode": 0,
+        "stdout": "sextant: event=pull_request level=3 matrix=[\"Catalyst\",\"SDL3MCP\",\"sloop\"]\n",
+        "stderr": "",
         "outputs": {
           "matrix": "[\"Catalyst\",\"SDL3MCP\",\"sloop\"]",
           "level": "3",
           "has_work": "true"
-        },
-        "warnings": [],
-        "log": [
-          "sextant: event=pull_request level=3 matrix=[\"Catalyst\",\"SDL3MCP\",\"sloop\"]"
-        ]
+        }
       }
     },
     {
       "name": "zero-base-sha-falls-back-to-origin-base-ref",
       "input": {
-        "projects": ["Catalyst", "SDL3MCP", "sloop"],
-        "originRefs": ["develop"],
-        "changes": { "Catalyst/src/main.cpp": "changed\n" },
+        "projects": [
+          "Catalyst",
+          "SDL3MCP",
+          "sloop"
+        ],
+        "originRefs": [
+          "develop"
+        ],
+        "changes": {
+          "Catalyst/src/main.cpp": "changed\n"
+        },
         "env": {
           "EVENT_NAME": "pull_request",
           "PR_BASE_REF": "develop",
@@ -325,20 +410,27 @@
         }
       },
       "expected": {
+        "exitCode": 0,
+        "stdout": "sextant: event=pull_request level=3 matrix=[\"Catalyst\"]\n",
+        "stderr": "",
         "outputs": {
           "matrix": "[\"Catalyst\"]",
           "level": "3",
           "has_work": "true"
-        },
-        "warnings": [],
-        "log": ["sextant: event=pull_request level=3 matrix=[\"Catalyst\"]"]
+        }
       }
     },
     {
       "name": "invalid-base-sha-without-origin-ref-selects-all",
       "input": {
-        "projects": ["Catalyst", "SDL3MCP", "sloop"],
-        "changes": { "Catalyst/src/main.cpp": "changed\n" },
+        "projects": [
+          "Catalyst",
+          "SDL3MCP",
+          "sloop"
+        ],
+        "changes": {
+          "Catalyst/src/main.cpp": "changed\n"
+        },
         "env": {
           "EVENT_NAME": "pull_request",
           "PR_BASE_REF": "develop",
@@ -347,22 +439,27 @@
         }
       },
       "expected": {
+        "exitCode": 0,
+        "stdout": "sextant: event=pull_request level=3 matrix=[\"Catalyst\",\"SDL3MCP\",\"sloop\"]\n",
+        "stderr": "",
         "outputs": {
           "matrix": "[\"Catalyst\",\"SDL3MCP\",\"sloop\"]",
           "level": "3",
           "has_work": "true"
-        },
-        "warnings": [],
-        "log": [
-          "sextant: event=pull_request level=3 matrix=[\"Catalyst\",\"SDL3MCP\",\"sloop\"]"
-        ]
+        }
       }
     },
     {
       "name": "invalid-base-sha-without-base-ref-selects-all-at-level-two",
       "input": {
-        "projects": ["Catalyst", "SDL3MCP", "sloop"],
-        "changes": { "Catalyst/src/main.cpp": "changed\n" },
+        "projects": [
+          "Catalyst",
+          "SDL3MCP",
+          "sloop"
+        ],
+        "changes": {
+          "Catalyst/src/main.cpp": "changed\n"
+        },
         "env": {
           "EVENT_NAME": "pull_request",
           "PR_BASE_SHA": "deadbeef",
@@ -370,22 +467,27 @@
         }
       },
       "expected": {
+        "exitCode": 0,
+        "stdout": "sextant: event=pull_request level=2 matrix=[\"Catalyst\",\"SDL3MCP\",\"sloop\"]\n",
+        "stderr": "",
         "outputs": {
           "matrix": "[\"Catalyst\",\"SDL3MCP\",\"sloop\"]",
           "level": "2",
           "has_work": "true"
-        },
-        "warnings": [],
-        "log": [
-          "sextant: event=pull_request level=2 matrix=[\"Catalyst\",\"SDL3MCP\",\"sloop\"]"
-        ]
+        }
       }
     },
     {
       "name": "missing-head-sha-uses-checked-out-head",
       "input": {
-        "projects": ["Catalyst", "SDL3MCP", "sloop"],
-        "changes": { "sloop/src/main.cpp": "changed\n" },
+        "projects": [
+          "Catalyst",
+          "SDL3MCP",
+          "sloop"
+        ],
+        "changes": {
+          "sloop/src/main.cpp": "changed\n"
+        },
         "env": {
           "EVENT_NAME": "pull_request",
           "PR_BASE_REF": "develop",
@@ -393,19 +495,22 @@
         }
       },
       "expected": {
+        "exitCode": 0,
+        "stdout": "sextant: event=pull_request level=3 matrix=[\"sloop\"]\n",
+        "stderr": "",
         "outputs": {
           "matrix": "[\"sloop\"]",
           "level": "3",
           "has_work": "true"
-        },
-        "warnings": [],
-        "log": ["sextant: event=pull_request level=3 matrix=[\"sloop\"]"]
+        }
       }
     },
     {
       "name": "unresolvable-head-fails",
       "input": {
-        "projects": ["Catalyst"],
+        "projects": [
+          "Catalyst"
+        ],
         "noGit": true,
         "env": {
           "EVENT_NAME": "pull_request",
@@ -413,56 +518,83 @@
         }
       },
       "expected": {
-        "error": "git rev-parse HEAD failed"
+        "exitCode": 1,
+        "stdout": "",
+        "stderr": "sextant: git rev-parse HEAD failed\n"
       }
     },
     {
       "name": "no-subprojects-fails",
       "input": {
         "projects": [],
-        "env": { "EVENT_NAME": "release" }
+        "env": {
+          "EVENT_NAME": "release"
+        }
       },
       "expected": {
-        "error": "no subprojects discovered (expected ./<name>/test/tier1.sh)"
+        "exitCode": 1,
+        "stdout": "",
+        "stderr": "sextant: no subprojects discovered (expected ./<name>/test/tier1.sh)\n"
       }
     },
     {
       "name": "empty-event-fails",
       "input": {
-        "projects": ["Catalyst"],
+        "projects": [
+          "Catalyst"
+        ],
         "env": {}
       },
       "expected": {
-        "error": "unsupported workflow event: \"\""
+        "exitCode": 1,
+        "stdout": "",
+        "stderr": "sextant: unsupported workflow event: \"\"\n"
       }
     },
     {
       "name": "unsupported-event-fails",
       "input": {
-        "projects": ["Catalyst"],
-        "env": { "EVENT_NAME": "push" }
+        "projects": [
+          "Catalyst"
+        ],
+        "env": {
+          "EVENT_NAME": "push"
+        }
       },
       "expected": {
-        "error": "unsupported workflow event: \"push\""
+        "exitCode": 1,
+        "stdout": "",
+        "stderr": "sextant: unsupported workflow event: \"push\"\n"
       }
     },
     {
       "name": "missing-github-output-fails",
       "input": {
-        "projects": ["Catalyst"],
+        "projects": [
+          "Catalyst"
+        ],
         "unsetOutput": true,
-        "env": { "EVENT_NAME": "release" }
+        "env": {
+          "EVENT_NAME": "release"
+        }
       },
       "expected": {
-        "error": "GITHUB_OUTPUT is not set"
+        "exitCode": 1,
+        "stdout": "",
+        "stderr": "sextant: GITHUB_OUTPUT is not set\n"
       }
     },
     {
       "name": "cli-release-writes-outputs",
       "input": {
-        "kind": "cli",
-        "projects": ["Catalyst", "SDL3MCP", "sloop"],
-        "env": { "EVENT_NAME": "release" }
+        "projects": [
+          "Catalyst",
+          "SDL3MCP",
+          "sloop"
+        ],
+        "env": {
+          "EVENT_NAME": "release"
+        }
       },
       "expected": {
         "exitCode": 0,
@@ -478,9 +610,14 @@
     {
       "name": "cli-warning-uses-default-warn",
       "input": {
-        "kind": "cli",
-        "projects": ["Catalyst", "SDL3MCP", "sloop"],
-        "changes": { "README.md": "changed\n" },
+        "projects": [
+          "Catalyst",
+          "SDL3MCP",
+          "sloop"
+        ],
+        "changes": {
+          "README.md": "changed\n"
+        },
         "env": {
           "EVENT_NAME": "pull_request",
           "PR_BASE_REF": "develop",
@@ -502,35 +639,17 @@
     {
       "name": "cli-unsupported-event-reports-error",
       "input": {
-        "kind": "cli",
-        "projects": ["Catalyst"],
-        "env": { "EVENT_NAME": "push" }
+        "projects": [
+          "Catalyst"
+        ],
+        "env": {
+          "EVENT_NAME": "push"
+        }
       },
       "expected": {
         "exitCode": 1,
         "stdout": "",
         "stderr": "sextant: unsupported workflow event: \"push\"\n"
-      }
-    },
-    {
-      "name": "format-error-formats-error-message",
-      "input": {
-        "kind": "formatError",
-        "isError": true,
-        "message": "boom"
-      },
-      "expected": {
-        "result": "boom"
-      }
-    },
-    {
-      "name": "format-error-stringifies-non-error",
-      "input": {
-        "kind": "formatError",
-        "value": "plain failure"
-      },
-      "expected": {
-        "result": "plain failure"
       }
     }
   ]

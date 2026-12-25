@@ -97,5 +97,17 @@ and enforces 100% line, branch, and function coverage for `src/` and `bin/`.
 
 Each golden case provides a fixture repository (`projects`, `extraFiles`,
 `changes`, `originRefs`), environment variables (`$BASE` and `$HEAD` expand to
-the fixture commit SHAs), and the exact expected outputs, warnings, logs, or
-error. `kind` selects `detect` (default), `cli`, or `formatError`.
+the fixture commit SHAs), and the exact expected process result (`exitCode`,
+`stdout`, `stderr`, and `GITHUB_OUTPUT` values).
+
+Run the golden set against any command (executed with the fixture repo as its
+working directory):
+
+```sh
+npm run golden -- node "$PWD/bin/sextant-detect.js"
+# or
+node scripts/golden-runner.js [--cases <path>] <command> [args...]
+```
+
+The runner prints one `ok`/`FAIL` line per case and exits nonzero if any case
+differs from its golden expected result.
