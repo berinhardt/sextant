@@ -1,18 +1,16 @@
 #include <algorithm>
-#include <cerrno>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
-#include <fcntl.h>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <optional>
 #include <set>
 #include <stdexcept>
 #include <string>
 #include <sys/wait.h>
-#include <unistd.h>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -28,85 +26,74 @@ struct GitResult {
     std::string stdout;
 };
 
-static GitResult runGit(const fs::path &root,
-                        const std::vector<std::string> &args) {
-    int pipeFd[2];
-    if (::pipe(pipeFd) != 0) {
-        throw SextantError("failed to create pipe for git");
+class GitRunner {
+public:
+    virtual ~GitRunner() = default;
+    virtual GitResult run(const fs::path &root,
+                          const std::vector<std::string> &args) = 0;
+};
+
+using PopenFn = FILE *(*)(const char *, const char *);
+using EnvLookup = std::function<std::string(const char *)>;
+
+static std::string shellQuote(const std::string &value) noexcept {
+    std::string result = "'";
+    for (const char ch : value) {
+        if (ch == '\'') {
+            result += "'\\''";
+        } else {
+            result.push_back(ch);
+        }
     }
-
-    const pid_t pid = ::fork();
-    if (pid < 0) {
-        ::close(pipeFd[0]);
-        ::close(pipeFd[1]);
-        throw SextantError("failed to fork git");
-    }
-
-    if (pid == 0) {
-        ::close(pipeFd[0]);
-        if (::dup2(pipeFd[1], STDOUT_FILENO) < 0) {
-            _exit(127);
-        }
-        ::close(pipeFd[1]);
-
-        const int devNull = ::open("/dev/null", O_WRONLY);
-        if (devNull >= 0) {
-            ::dup2(devNull, STDERR_FILENO);
-            ::close(devNull);
-        }
-
-        const std::string rootString = root.string();
-        if (::chdir(rootString.c_str()) != 0) {
-            _exit(127);
-        }
-
-        std::vector<std::string> command;
-        command.push_back("git");
-        command.insert(command.end(), args.begin(), args.end());
-        std::vector<char *> argv;
-        argv.reserve(command.size() + 1);
-        for (std::string &item : command) {
-            argv.push_back(item.data());
-        }
-        argv.push_back(nullptr);
-        ::execvp("git", argv.data());
-        _exit(127);
-    }
-
-    ::close(pipeFd[1]);
-    std::string output;
-    char buffer[4096];
-    for (;;) {
-        const ssize_t count = ::read(pipeFd[0], buffer, sizeof(buffer));
-        if (count > 0) {
-            output.append(buffer, static_cast<size_t>(count));
-            continue;
-        }
-        if (count < 0 && errno == EINTR) {
-            continue;
-        }
-        break;
-    }
-    ::close(pipeFd[0]);
-
-    int waitStatus = 0;
-    for (;;) {
-        const pid_t waited = ::waitpid(pid, &waitStatus, 0);
-        if (waited < 0 && errno == EINTR) {
-            continue;
-        }
-        break;
-    }
-
-    GitResult result;
-    if (WIFEXITED(waitStatus)) {
-        result.status = WEXITSTATUS(waitStatus);
-    } else if (WIFSIGNALED(waitStatus)) {
-        result.status = 128 + WTERMSIG(waitStatus);
-    }
-    result.stdout = std::move(output);
+    result.push_back('\'');
     return result;
 }
+
+static int decodeWaitStatus(int waitStatus) {
+    if (waitStatus == -1) {
+        return -1;
+    }
+    if (WIFEXITED(waitStatus)) {
+        return WEXITSTATUS(waitStatus);
+    }
+    if (WIFSIGNALED(waitStatus)) {
+        return 128 + WTERMSIG(waitStatus);
+    }
+    return -1;
+}
+
+class SystemGitRunner : public GitRunner {
+public:
+    explicit SystemGitRunner(PopenFn popenFn = &::popen)
+        : popen_(popenFn) {}
+
+    GitResult run(const fs::path &root,
+                  const std::vector<std::string> &args) override {
+        std::string command =
+            "cd " + shellQuote(root.string()) + " 2>/dev/null && git";
+        for (const std::string &arg : args) {
+            command += " " + shellQuote(arg);
+        }
+        command += " 2>/dev/null";
+
+        FILE *pipe = popen_(command.c_str(), "r");
+        if (!pipe) {
+            throw SextantError("failed to start git");
+        }
+
+        GitResult result;
+        char buffer[4096];
+        size_t count = 0;
+        while ((count = std::fread(buffer, 1, sizeof(buffer), pipe)) > 0) {
+            result.stdout.append(buffer, count);
+        }
+        result.status = decodeWaitStatus(::pclose(pipe));
+        return result;
+    }
+
+private:
+    PopenFn popen_;
+};
 
 static std::string trim(const std::string &value) {
     size_t begin = 0;
@@ -122,7 +109,7 @@ static std::string trim(const std::string &value) {
     return value.substr(begin, end - begin);
 }
 
-static std::vector<std::string> splitLines(const std::string &value) {
+static std::vector<std::string> splitLines(const std::string &value) noexcept {
     std::vector<std::string> lines;
     size_t start = 0;
     while (start < value.size()) {
@@ -144,7 +131,7 @@ static std::vector<std::string> splitLines(const std::string &value) {
     return lines;
 }
 
-static std::string jsonQuote(const std::string &value) {
+static std::string jsonQuote(const std::string &value) noexcept {
     std::string result = "\"";
     for (const unsigned char ch : value) {
         switch (ch) {
@@ -197,11 +184,11 @@ static bool isFile(const fs::path &path) {
 static std::vector<std::string> discoverSubprojects(const fs::path &root) {
     std::vector<std::string> subprojects;
     std::error_code error;
-    for (const fs::directory_entry &entry :
-         fs::directory_iterator(root, error)) {
-        if (error) {
-            break;
-        }
+    const fs::directory_iterator iterator(root, error);
+    if (error) {
+        return subprojects;
+    }
+    for (const fs::directory_entry &entry : iterator) {
         std::error_code typeError;
         if (!entry.is_directory(typeError)) {
             continue;
@@ -221,7 +208,10 @@ static int computeLevel(const std::string &event,
         return 5;
     }
     if (event == "workflow_dispatch") {
-        const std::string raw = inputLevel.empty() ? "5" : inputLevel;
+        std::string raw = inputLevel;
+        if (raw.empty()) {
+            raw = "5";
+        }
         if (raw.size() != 1 || raw[0] < '1' || raw[0] > '5') {
             throw SextantError("invalid workflow_dispatch level: " +
                                jsonQuote(raw));
@@ -247,36 +237,38 @@ static bool isAllZeros(const std::string &value) {
 }
 
 static std::optional<std::vector<std::string>>
-diffFiles(const fs::path &root, const std::string &base,
+diffFiles(GitRunner &git, const fs::path &root, const std::string &base,
           const std::string &head) {
     if (base.empty() || head.empty() || isAllZeros(base)) {
         return std::nullopt;
     }
 
-    const std::vector<std::vector<std::string>> ranges = {
-        {base + "..." + head},
-        {base, head},
-    };
-    for (const std::vector<std::string> &range : ranges) {
-        std::vector<std::string> args = {
-            "-c", "core.quotepath=false", "diff", "--name-only"};
-        args.insert(args.end(), range.begin(), range.end());
-        const GitResult result = runGit(root, args);
-        if (result.status == 0) {
-            return splitLines(result.stdout);
-        }
+    std::vector<std::string> args = {
+        "-c", "core.quotepath=false", "diff", "--name-only"};
+    args.push_back(base + "..." + head);
+    GitResult result = git.run(root, args);
+    if (result.status == 0) {
+        return splitLines(result.stdout);
+    }
+
+    args.pop_back();
+    args.push_back(base);
+    args.push_back(head);
+    result = git.run(root, args);
+    if (result.status == 0) {
+        return splitLines(result.stdout);
     }
     return std::nullopt;
 }
 
 static std::vector<std::string>
-routePullRequest(const fs::path &root,
+routePullRequest(GitRunner &git, const fs::path &root,
                  const std::vector<std::string> &subprojects,
                  const std::string &baseRef, const std::string &baseSha,
-                 const std::string &headSha) {
+                 const std::string &headSha, std::ostream &err) {
     std::string head = headSha;
     if (head.empty()) {
-        const GitResult result = runGit(root, {"rev-parse", "HEAD"});
+        const GitResult result = git.run(root, {"rev-parse", "HEAD"});
         if (result.status != 0) {
             throw SextantError("git rev-parse HEAD failed");
         }
@@ -284,12 +276,15 @@ routePullRequest(const fs::path &root,
     }
 
     std::optional<std::vector<std::string>> changed =
-        diffFiles(root, baseSha, head);
+        diffFiles(git, root, baseSha, head);
     if (!changed.has_value() && !baseRef.empty()) {
-        const GitResult ancestor =
-            runGit(root, {"rev-parse", "--verify", "origin/" + baseRef});
+        std::string originRef = "origin/";
+        originRef += baseRef;
+        std::vector<std::string> ancestorArgs = {"rev-parse", "--verify"};
+        ancestorArgs.push_back(originRef);
+        const GitResult ancestor = git.run(root, ancestorArgs);
         if (ancestor.status == 0) {
-            changed = diffFiles(root, trim(ancestor.stdout), head);
+            changed = diffFiles(git, root, trim(ancestor.stdout), head);
         }
     }
 
@@ -301,9 +296,9 @@ routePullRequest(const fs::path &root,
     for (const std::string &changedPath : *changed) {
         const size_t slash = changedPath.find('/');
         if (slash == std::string::npos || slash == 0) {
-            std::cerr << "sextant: " << changedPath
-                      << ": not under a subproject directory; selecting all "
-                         "subprojects\n";
+            err << "sextant: " << changedPath
+                << ": not under a subproject directory; selecting all "
+                   "subprojects\n";
             return subprojects;
         }
         const std::string candidate = changedPath.substr(0, slash);
@@ -312,9 +307,8 @@ routePullRequest(const fs::path &root,
         }
         if (std::find(subprojects.begin(), subprojects.end(), candidate) ==
             subprojects.end()) {
-            std::cerr << "sextant: " << changedPath << ": " << candidate
-                      << "/test/tier1.sh does not exist; selecting all "
-                         "subprojects\n";
+            err << "sextant: " << changedPath << ": " << candidate
+                << "/test/tier1.sh does not exist; selecting all subprojects\n";
             return subprojects;
         }
         selected.insert(candidate);
@@ -329,17 +323,25 @@ routePullRequest(const fs::path &root,
     return result;
 }
 
-static void detect() {
-    const fs::path root = fs::current_path();
-    const std::string event = envValue("EVENT_NAME");
-    const std::string baseRef = envValue("PR_BASE_REF");
-    const std::string baseSha = envValue("PR_BASE_SHA");
-    const std::string headSha = envValue("PR_HEAD_SHA");
-    const std::string inputLevel = envValue("INPUT_LEVEL");
+struct DetectOptions {
+    const fs::path &root;
+    const EnvLookup &env;
+    GitRunner &git;
+    std::ostream &out;
+    std::ostream &err;
+};
+
+static void detect(const DetectOptions &options) {
+    const std::string event = options.env("EVENT_NAME");
+    const std::string baseRef = options.env("PR_BASE_REF");
+    const std::string baseSha = options.env("PR_BASE_SHA");
+    const std::string headSha = options.env("PR_HEAD_SHA");
+    const std::string inputLevel = options.env("INPUT_LEVEL");
 
     const int level = computeLevel(event, baseRef, inputLevel);
 
-    const std::vector<std::string> subprojects = discoverSubprojects(root);
+    const std::vector<std::string> subprojects =
+        discoverSubprojects(options.root);
     if (subprojects.empty()) {
         throw SextantError(
             "no subprojects discovered (expected ./<name>/test/tier1.sh)");
@@ -347,7 +349,8 @@ static void detect() {
 
     const std::vector<std::string> selected =
         event == "pull_request"
-            ? routePullRequest(root, subprojects, baseRef, baseSha, headSha)
+            ? routePullRequest(options.git, options.root, subprojects, baseRef,
+                               baseSha, headSha, options.err)
             : subprojects;
 
     std::string matrix = "[";
@@ -360,7 +363,7 @@ static void detect() {
     matrix.push_back(']');
     const std::string hasWork = selected.empty() ? "false" : "true";
 
-    const std::string outputPath = envValue("GITHUB_OUTPUT");
+    const std::string outputPath = options.env("GITHUB_OUTPUT");
     if (outputPath.empty()) {
         throw SextantError("GITHUB_OUTPUT is not set");
     }
@@ -373,16 +376,25 @@ static void detect() {
     output << "has_work=" << hasWork << "\n";
     output.close();
 
-    std::cout << "sextant: event=" << event << " level=" << level
-              << " matrix=" << matrix << "\n";
+    options.out << "sextant: event=" << event << " level=" << level
+                << " matrix=" << matrix << "\n";
 }
 
-int main() {
+static int runCli(const fs::path &root, const EnvLookup &env, GitRunner &git,
+                  std::ostream &out, std::ostream &err) {
     try {
-        detect();
+        DetectOptions options{root, env, git, out, err};
+        detect(options);
     } catch (const std::exception &error) {
-        std::cerr << "sextant: " << error.what() << "\n";
+        err << "sextant: " << error.what() << "\n";
         return 1;
     }
     return 0;
 }
+
+#ifndef SEXTANT_TESTING
+int main() {
+    SystemGitRunner git;
+    return runCli(fs::current_path(), envValue, git, std::cout, std::cerr);
+}
+#endif

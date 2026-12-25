@@ -13,6 +13,7 @@ The implementation lives in `src/sextant-detect.cpp` and builds to
 
 - C++20 compiler
 - Node.js 20+ (for the golden test harness and runner)
+- doctest and gcovr (`doctest-dev`, `gcovr`) for the C++ test suite
 - `git` available on `PATH`
 
 ## Build and usage
@@ -95,10 +96,16 @@ Unsupported events and invalid dispatch levels fail the job.
 
 ```sh
 node --test
+sh scripts/test-cpp-coverage.sh
 ```
 
-`node --test` builds `sextant-detect` and runs every golden input → output
-case in `test/golden/cases.json` against it.
+`node --test` builds `sextant-detect`, runs every golden input → output case
+in `test/golden/cases.json` against it, and runs the doctest coverage suite.
+
+`sh scripts/test-cpp-coverage.sh` builds and runs the doctest suite in
+`test/sextant-doctest.cpp` with GCC coverage instrumentation and enforces 100%
+line, branch, and function coverage for `src/sextant-detect.cpp` via gcovr
+(excluding compiler-generated throw/unreachable branches).
 
 Each golden case provides a fixture repository (`projects`, `extraFiles`,
 `changes`, `originRefs`), environment variables (`$BASE` and `$HEAD` expand to

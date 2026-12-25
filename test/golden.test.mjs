@@ -14,6 +14,7 @@ import {
 const here = dirname(fileURLToPath(import.meta.url));
 const runnerPath = join(here, "..", "scripts", "golden-runner.mjs");
 const buildCppPath = join(here, "..", "scripts", "build-cpp.sh");
+const coverageScriptPath = join(here, "..", "scripts", "test-cpp-coverage.sh");
 const binPath = join(here, "..", "build", "sextant-detect");
 const cases = loadCases(defaultCasesPath);
 const fixtureCache = createFixtureCache();
@@ -34,6 +35,13 @@ for (const testCase of cases) {
     assert.deepEqual(actual, testCase.expected);
   });
 }
+
+test("C++ doctest suite passes with 100% line coverage", () => {
+  const result = spawnSync("sh", [coverageScriptPath], { encoding: "utf8" });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /Status: SUCCESS!/);
+  assert.match(result.stdout, /\d+\s+\d+\s+100%/);
+});
 
 test("golden runner CLI accepts a command", () => {
   const result = spawnSync(
