@@ -56,15 +56,11 @@
           "SDL3MCP",
           "sloop"
         ],
-        "changes": {
-          "sloop/src/main.cpp": "changed\n"
-        },
         "env": {
           "EVENT_NAME": "pull_request",
-          "PR_BASE_REF": "develop",
-          "PR_BASE_SHA": "$BASE",
-          "PR_HEAD_SHA": "$HEAD"
-        }
+          "PR_BASE_REF": "develop"
+        },
+        "stdin": "sloop/src/main.cpp\n"
       },
       "expected": {
         "exitCode": 0,
@@ -85,17 +81,11 @@
           "SDL3MCP",
           "sloop"
         ],
-        "changes": {
-          "sloop/src/a.cpp": "1\n",
-          "sloop/src/b.cpp": "2\n",
-          "sloop/src/c.cpp": "3\n"
-        },
         "env": {
           "EVENT_NAME": "pull_request",
-          "PR_BASE_REF": "develop",
-          "PR_BASE_SHA": "$BASE",
-          "PR_HEAD_SHA": "$HEAD"
-        }
+          "PR_BASE_REF": "develop"
+        },
+        "stdin": "sloop/src/a.cpp\nsloop/src/b.cpp\nsloop/src/c.cpp\n"
       },
       "expected": {
         "exitCode": 0,
@@ -116,16 +106,11 @@
           "SDL3MCP",
           "sloop"
         ],
-        "changes": {
-          "sloop/src/main.cpp": "1\n",
-          "SDL3MCP/src/main.cpp": "2\n"
-        },
         "env": {
           "EVENT_NAME": "pull_request",
-          "PR_BASE_REF": "master",
-          "PR_BASE_SHA": "$BASE",
-          "PR_HEAD_SHA": "$HEAD"
-        }
+          "PR_BASE_REF": "master"
+        },
+        "stdin": "SDL3MCP/src/main.cpp\nsloop/src/main.cpp\n"
       },
       "expected": {
         "exitCode": 0,
@@ -146,15 +131,11 @@
           "SDL3MCP",
           "sloop"
         ],
-        "changes": {
-          "Catalyst/src/main.cpp": "changed\n"
-        },
         "env": {
           "EVENT_NAME": "pull_request",
-          "PR_BASE_REF": "feature/foo",
-          "PR_BASE_SHA": "$BASE",
-          "PR_HEAD_SHA": "$HEAD"
-        }
+          "PR_BASE_REF": "feature/foo"
+        },
+        "stdin": "Catalyst/src/main.cpp\n"
       },
       "expected": {
         "exitCode": 0,
@@ -255,15 +236,11 @@
           "SDL3MCP",
           "sloop"
         ],
-        "changes": {
-          "README.md": "changed\n"
-        },
         "env": {
           "EVENT_NAME": "pull_request",
-          "PR_BASE_REF": "develop",
-          "PR_BASE_SHA": "$BASE",
-          "PR_HEAD_SHA": "$HEAD"
-        }
+          "PR_BASE_REF": "develop"
+        },
+        "stdin": "README.md\n"
       },
       "expected": {
         "exitCode": 0,
@@ -284,15 +261,11 @@
           "SDL3MCP",
           "sloop"
         ],
-        "changes": {
-          "docs/guide.md": "guide\n"
-        },
         "env": {
           "EVENT_NAME": "pull_request",
-          "PR_BASE_REF": "develop",
-          "PR_BASE_SHA": "$BASE",
-          "PR_HEAD_SHA": "$HEAD"
-        }
+          "PR_BASE_REF": "develop"
+        },
+        "stdin": "docs/guide.md\n"
       },
       "expected": {
         "exitCode": 0,
@@ -313,15 +286,11 @@
           "SDL3MCP",
           "sloop"
         ],
-        "changes": {
-          "lib/SDL/README": "submodule change\n"
-        },
         "env": {
           "EVENT_NAME": "pull_request",
-          "PR_BASE_REF": "develop",
-          "PR_BASE_SHA": "$BASE",
-          "PR_HEAD_SHA": "$HEAD"
-        }
+          "PR_BASE_REF": "develop"
+        },
+        "stdin": "lib/SDL/README\n"
       },
       "expected": {
         "exitCode": 0,
@@ -342,16 +311,11 @@
           "SDL3MCP",
           "sloop"
         ],
-        "changes": {
-          "lib/SDL/README": "submodule change\n",
-          "Catalyst/src/main.cpp": "changed\n"
-        },
         "env": {
           "EVENT_NAME": "pull_request",
-          "PR_BASE_REF": "develop",
-          "PR_BASE_SHA": "$BASE",
-          "PR_HEAD_SHA": "$HEAD"
-        }
+          "PR_BASE_REF": "develop"
+        },
+        "stdin": "Catalyst/src/main.cpp\nlib/SDL/README\n"
       },
       "expected": {
         "exitCode": 0,
@@ -374,184 +338,19 @@
         ],
         "env": {
           "EVENT_NAME": "pull_request",
-          "PR_BASE_REF": "develop",
-          "PR_BASE_SHA": "$BASE",
-          "PR_HEAD_SHA": "$HEAD"
-        }
-      },
-      "expected": {
-        "exitCode": 0,
-        "stdout": "sextant: event=pull_request level=3 matrix=[\"Catalyst\",\"SDL3MCP\",\"sloop\"]\n",
-        "stderr": "",
-        "outputs": {
-          "matrix": "[\"Catalyst\",\"SDL3MCP\",\"sloop\"]",
-          "level": "3",
-          "has_work": "true"
-        }
-      }
-    },
-    {
-      "name": "missing-base-sha-without-origin-ref-selects-all",
-      "input": {
-        "projects": [
-          "Catalyst",
-          "SDL3MCP",
-          "sloop"
-        ],
-        "changes": {
-          "Catalyst/src/main.cpp": "changed\n"
-        },
-        "env": {
-          "EVENT_NAME": "pull_request",
-          "PR_BASE_REF": "develop",
-          "PR_BASE_SHA": "",
-          "PR_HEAD_SHA": "$HEAD"
-        }
-      },
-      "expected": {
-        "exitCode": 0,
-        "stdout": "sextant: event=pull_request level=3 matrix=[\"Catalyst\",\"SDL3MCP\",\"sloop\"]\n",
-        "stderr": "",
-        "outputs": {
-          "matrix": "[\"Catalyst\",\"SDL3MCP\",\"sloop\"]",
-          "level": "3",
-          "has_work": "true"
-        }
-      }
-    },
-    {
-      "name": "zero-base-sha-falls-back-to-origin-base-ref",
-      "input": {
-        "projects": [
-          "Catalyst",
-          "SDL3MCP",
-          "sloop"
-        ],
-        "originRefs": [
-          "develop"
-        ],
-        "changes": {
-          "Catalyst/src/main.cpp": "changed\n"
-        },
-        "env": {
-          "EVENT_NAME": "pull_request",
-          "PR_BASE_REF": "develop",
-          "PR_BASE_SHA": "0000000000000000000000000000000000000000",
-          "PR_HEAD_SHA": "$HEAD"
-        }
-      },
-      "expected": {
-        "exitCode": 0,
-        "stdout": "sextant: event=pull_request level=3 matrix=[\"Catalyst\"]\n",
-        "stderr": "",
-        "outputs": {
-          "matrix": "[\"Catalyst\"]",
-          "level": "3",
-          "has_work": "true"
-        }
-      }
-    },
-    {
-      "name": "invalid-base-sha-without-origin-ref-selects-all",
-      "input": {
-        "projects": [
-          "Catalyst",
-          "SDL3MCP",
-          "sloop"
-        ],
-        "changes": {
-          "Catalyst/src/main.cpp": "changed\n"
-        },
-        "env": {
-          "EVENT_NAME": "pull_request",
-          "PR_BASE_REF": "develop",
-          "PR_BASE_SHA": "deadbeef",
-          "PR_HEAD_SHA": "$HEAD"
-        }
-      },
-      "expected": {
-        "exitCode": 0,
-        "stdout": "sextant: event=pull_request level=3 matrix=[\"Catalyst\",\"SDL3MCP\",\"sloop\"]\n",
-        "stderr": "",
-        "outputs": {
-          "matrix": "[\"Catalyst\",\"SDL3MCP\",\"sloop\"]",
-          "level": "3",
-          "has_work": "true"
-        }
-      }
-    },
-    {
-      "name": "invalid-base-sha-without-base-ref-selects-all-at-level-two",
-      "input": {
-        "projects": [
-          "Catalyst",
-          "SDL3MCP",
-          "sloop"
-        ],
-        "changes": {
-          "Catalyst/src/main.cpp": "changed\n"
-        },
-        "env": {
-          "EVENT_NAME": "pull_request",
-          "PR_BASE_SHA": "deadbeef",
-          "PR_HEAD_SHA": "$HEAD"
-        }
-      },
-      "expected": {
-        "exitCode": 0,
-        "stdout": "sextant: event=pull_request level=2 matrix=[\"Catalyst\",\"SDL3MCP\",\"sloop\"]\n",
-        "stderr": "",
-        "outputs": {
-          "matrix": "[\"Catalyst\",\"SDL3MCP\",\"sloop\"]",
-          "level": "2",
-          "has_work": "true"
-        }
-      }
-    },
-    {
-      "name": "missing-head-sha-uses-checked-out-head",
-      "input": {
-        "projects": [
-          "Catalyst",
-          "SDL3MCP",
-          "sloop"
-        ],
-        "changes": {
-          "sloop/src/main.cpp": "changed\n"
-        },
-        "env": {
-          "EVENT_NAME": "pull_request",
-          "PR_BASE_REF": "develop",
-          "PR_BASE_SHA": "$BASE"
-        }
-      },
-      "expected": {
-        "exitCode": 0,
-        "stdout": "sextant: event=pull_request level=3 matrix=[\"sloop\"]\n",
-        "stderr": "",
-        "outputs": {
-          "matrix": "[\"sloop\"]",
-          "level": "3",
-          "has_work": "true"
-        }
-      }
-    },
-    {
-      "name": "unresolvable-head-fails",
-      "input": {
-        "projects": [
-          "Catalyst"
-        ],
-        "noGit": true,
-        "env": {
-          "EVENT_NAME": "pull_request",
           "PR_BASE_REF": "develop"
-        }
+        },
+        "stdin": ""
       },
       "expected": {
-        "exitCode": 1,
-        "stdout": "",
-        "stderr": "sextant: git rev-parse HEAD failed\n"
+        "exitCode": 0,
+        "stdout": "sextant: event=pull_request level=3 matrix=[\"Catalyst\",\"SDL3MCP\",\"sloop\"]\n",
+        "stderr": "",
+        "outputs": {
+          "matrix": "[\"Catalyst\",\"SDL3MCP\",\"sloop\"]",
+          "level": "3",
+          "has_work": "true"
+        }
       }
     },
     {
@@ -646,15 +445,11 @@
           "SDL3MCP",
           "sloop"
         ],
-        "changes": {
-          "README.md": "changed\n"
-        },
         "env": {
           "EVENT_NAME": "pull_request",
-          "PR_BASE_REF": "develop",
-          "PR_BASE_SHA": "$BASE",
-          "PR_HEAD_SHA": "$HEAD"
-        }
+          "PR_BASE_REF": "develop"
+        },
+        "stdin": "README.md\n"
       },
       "expected": {
         "exitCode": 0,

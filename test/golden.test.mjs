@@ -36,7 +36,7 @@ for (const testCase of cases) {
   });
 }
 
-test("C++ doctest suite passes with 100% line coverage", () => {
+test("C++ doctest suite passes with 100% coverage", () => {
   const result = spawnSync("sh", [coverageScriptPath], { encoding: "utf8" });
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.match(result.stdout, /Status: SUCCESS!/);

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import {
   cpSync,
   existsSync,
@@ -32,20 +32,6 @@ function writeFile(root, relativePath, content) {
   writeFileSync(fullPath, content);
 }
 
-function git(root, ...args) {
-  return execFileSync("git", args, {
-    cwd: root,
-    encoding: "utf8",
-    env: {
-      ...process.env,
-      GIT_AUTHOR_NAME: "Golden",
-      GIT_AUTHOR_EMAIL: "golden@example.com",
-      GIT_COMMITTER_NAME: "Golden",
-      GIT_COMMITTER_EMAIL: "golden@example.com",
-    },
-  }).trim();
-}
-
 function parseOutputs(path) {
   return Object.fromEntries(
     readFileSync(path, "utf8")
@@ -55,15 +41,6 @@ function parseOutputs(path) {
         const index = line.indexOf("=");
         return [line.slice(0, index), line.slice(index + 1)];
       }),
-  );
-}
-
-function resolveEnv(env, base, head) {
-  return Object.fromEntries(
-    Object.entries(env ?? {}).map(([key, value]) => [
-      key,
-      value.replaceAll("$BASE", base).replaceAll("$HEAD", head),
-    ]),
   );
 }
 
@@ -84,7 +61,7 @@ function fixtureKey(input) {
   const extraFiles = Object.entries(input.extraFiles ?? {}).sort(([left], [right]) =>
     left < right ? -1 : left > right ? 1 : 0,
   );
-  return JSON.stringify({ projects, extraFiles, noGit: Boolean(input.noGit) });
+  return JSON.stringify({ projects, extraFiles });
 }
 
 function buildTemplate(input, parent, index) {
@@ -97,15 +74,7 @@ function buildTemplate(input, parent, index) {
   for (const project of input.projects ?? []) {
     writeFile(root, `${project}/test/tier1.sh`, "#!/bin/sh\n");
   }
-
-  let base = "";
-  if (!input.noGit) {
-    git(root, "init", "-q", "-b", "main");
-    git(root, "add", "-A");
-    git(root, "commit", "-q", "-m", "base");
-    base = git(root, "rev-parse", "HEAD");
-  }
-  return { root, base };
+  return root;
 }
 
 export function createFixtureCache() {
@@ -165,35 +134,23 @@ export function runGoldenCase(
   let parent;
   try {
     parent = mkdtempSync(join(tmpdir(), "sextant-golden-"));
-    const template = cache.get(input);
+    const templateRoot = cache.get(input);
     const root = join(parent, "repo");
     const outputPath = join(parent, "github-output");
-    cpSync(template.root, root, { recursive: true });
+    cpSync(templateRoot, root, { recursive: true });
 
-    let base = template.base;
-    let head = base;
-    if (!input.noGit) {
-      for (const ref of input.originRefs ?? []) {
-        git(root, "update-ref", `refs/remotes/origin/${ref}`, base);
-      }
-      if (input.changes && Object.keys(input.changes).length > 0) {
-        for (const [path, content] of Object.entries(input.changes)) {
-          writeFile(root, path, content);
-        }
-        git(root, "add", "-A");
-        git(root, "commit", "-q", "-m", "change");
-        head = git(root, "rev-parse", "HEAD");
-      }
-    }
-
-    const env = resolveEnv(input.env, base, head);
-    const childEnv = buildChildEnv(env, outputPath, input.unsetOutput);
+    const childEnv = buildChildEnv(
+      input.env ?? {},
+      outputPath,
+      input.unsetOutput,
+    );
     const resolvedCommand = resolveCommandToken(command, invocationCwd);
     const resolvedArgs = args.map((arg) => resolveCommandToken(arg, invocationCwd));
     const result = spawnSync(resolvedCommand, resolvedArgs, {
       cwd: root,
       encoding: "utf8",
       env: childEnv,
+      input: input.stdin ?? "",
     });
     if (result.error) {
       throw new Error(`failed to run ${resolvedCommand}: ${result.error.message}`);
