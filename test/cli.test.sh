@@ -20,7 +20,7 @@ expected="$tmp/expected"
 
 usage="$tmp/usage"
 printf '%s\n' \
-  'Usage: sextant <command> [args...]' \
+  'Usage: sextant <command>' \
   '' \
   'Commands:' \
   '  plan    Determine CI tier and selected subprojects' >"$usage"
@@ -58,12 +58,6 @@ cmp -s "$stderr" "$usage"
 [ ! -e "$output" ]
 
 run_cli --help
-[ "$status" -eq 0 ]
-cmp -s "$stdout" "$usage"
-[ ! -s "$stderr" ]
-[ ! -e "$output" ]
-
-run_cli -h
 [ "$status" -eq 0 ]
 cmp -s "$stdout" "$usage"
 [ ! -s "$stderr" ]

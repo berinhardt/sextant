@@ -20,10 +20,19 @@ public:
 using EnvLookup = std::function<std::string(const char *)>;
 
 static constexpr char usageText[] =
-    "Usage: sextant <command> [args...]\n"
+    "Usage: sextant <command>\n"
     "\n"
     "Commands:\n"
     "  plan    Determine CI tier and selected subprojects\n";
+
+static int failWithUsage(std::ostream &err,
+                         const std::string &message = std::string()) {
+    if (!message.empty()) {
+        err << "sextant: " << message << "\n";
+    }
+    err << usageText;
+    return 1;
+}
 
 static std::string jsonQuote(const std::string &value) noexcept {
     std::string result = "\"";
@@ -243,27 +252,23 @@ static int runCli(const std::vector<std::string> &args, const fs::path &root,
                   const EnvLookup &env, std::istream &in, std::ostream &out,
                   std::ostream &err) {
     if (args.empty()) {
-        err << usageText;
-        return 1;
+        return failWithUsage(err);
     }
 
     const std::string &command = args.front();
-    if (command == "--help" || command == "-h") {
+    if (command == "--help") {
         out << usageText;
         return 0;
     }
     if (command == "plan") {
         if (args.size() > 1) {
-            err << "sextant: unexpected argument for plan: " << args[1]
-                << "\n"
-                << usageText;
-            return 1;
+            return failWithUsage(err,
+                                 "unexpected argument for plan: " + args[1]);
         }
         return runPlan(root, env, in, out, err);
     }
 
-    err << "sextant: unknown command: " << command << "\n" << usageText;
-    return 1;
+    return failWithUsage(err, "unknown command: " + command);
 }
 
 #ifndef SEXTANT_TESTING

@@ -57,8 +57,7 @@ subprojects (for example a lib-only diff).
 
 `plan` is currently the only command. Running `sextant` with no command, an
 unknown command, or extra arguments after `plan` prints usage to stderr and
-exits nonzero. `sextant --help` (or `sextant -h`) prints usage to stdout and
-exits zero.
+exits nonzero. `sextant --help` prints usage to stdout and exits zero.
 
 ## Behaviour
 

@@ -343,7 +343,7 @@ TEST_CASE("runCli dispatches plan and validates commands") {
     std::ostringstream out;
     std::ostringstream err;
     const std::string usage =
-        "Usage: sextant <command> [args...]\n"
+        "Usage: sextant <command>\n"
         "\n"
         "Commands:\n"
         "  plan    Determine CI tier and selected subprojects\n";
@@ -355,11 +355,6 @@ TEST_CASE("runCli dispatches plan and validates commands") {
 
     out.str("");
     CHECK(runCli({"--help"}, dir.path(), env, input, out, err) == 0);
-    CHECK(out.str() == usage);
-    CHECK(err.str().empty());
-
-    out.str("");
-    CHECK(runCli({"-h"}, dir.path(), env, input, out, err) == 0);
     CHECK(out.str() == usage);
     CHECK(err.str().empty());
 
