@@ -158,8 +158,10 @@ integration tests, and then runs the coverage gate.
 `sh scripts/test-cpp-coverage.sh` builds coverage-instrumented `sextant` and
 doctest binaries, runs the doctest, golden, CLI, and submodule integration
 suites against them, and enforces 100% line, branch, and function coverage for
-`src/sextant.cpp` via `gcovr`. Compiler-generated throw and non-code branches
-and untestable OS-failure paths are excluded. It can be run on its own:
+`src/sextant.cpp` via `gcovr`. The coverage builds use `g++` (override with
+`COVERAGE_CXX`) so `gcovr` can read the coverage data. Compiler-generated
+throw and non-code branches and untestable OS-failure paths are excluded. It
+can be run on its own:
 
 ```sh
 sh scripts/test-cpp-coverage.sh

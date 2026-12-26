@@ -6,9 +6,10 @@ build="$root/build/coverage"
 rm -rf "$build"
 mkdir -p "$build"
 
-"${CXX:-c++}" -std=c++20 --coverage -O0 -g -Wall -Wextra -Wpedantic \
+coverage_cxx="${COVERAGE_CXX:-g++}"
+"$coverage_cxx" -std=c++20 --coverage -O0 -g -Wall -Wextra -Wpedantic \
   "$root/src/sextant.cpp" -o "$build/sextant"
-"${CXX:-c++}" -std=c++20 --coverage -O0 -g -Wall -Wextra -Wpedantic \
+"$coverage_cxx" -std=c++20 --coverage -O0 -g -Wall -Wextra -Wpedantic \
   "$root/test/sextant-doctest.cpp" -o "$build/sextant-doctest"
 
 "$build/sextant-doctest" --no-version
