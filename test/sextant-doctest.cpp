@@ -1,12 +1,27 @@
-#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#define DOCTEST_CONFIG_IMPLEMENT
 #include <doctest/doctest.h>
 
 #define SEXTANT_TESTING
 #include "../src/sextant.cpp"
 
 #include <algorithm>
+#include <cstdlib>
 #include <map>
 #include <sstream>
+
+int main(int argc, char *argv[]) {
+    if (::getenv("SEXTANT_RUN_DOCTEST") != nullptr) {
+        doctest::Context context;
+        context.applyCommandLine(argc, argv);
+        return context.run();
+    }
+    std::vector<std::string> args;
+    for (int index = 1; index < argc; ++index) {
+        args.emplace_back(argv[index]);
+    }
+    return runCli(args, fs::current_path(), envValue, std::cin, std::cout,
+                  std::cerr);
+}
 
 namespace {
 

@@ -868,11 +868,11 @@ static std::string resolveRelativeSubmoduleUrl(const std::string &remoteUrl,
 static std::string defaultRemoteUrl(const fs::path &owner) {
     std::string remote = "origin";
     const CommandResult branch =
-        runGit(owner, {"symbolic-ref", "--quiet", "--short", "HEAD"});
+        runGit(owner, {"symbolic-ref", "--quiet", "--short", "HEAD"}); // GCOVR_EXCL_BR_LINE
     if (branch.status == 0) {
         const std::string branchName = trimWhitespace(branch.out);
         const CommandResult configuredRemote = runGit( // GCOVR_EXCL_BR_LINE
-            owner, {"config", "--get", "branch." + branchName + ".remote"});
+            owner, {"config", "--get", "branch." + branchName + ".remote"}); // GCOVR_EXCL_BR_LINE
         if (configuredRemote.status == 0) {
             const std::string value = trimWhitespace(configuredRemote.out);
             if (!value.empty() && value != ".") {
@@ -901,7 +901,7 @@ struct Submodule {
 static std::vector<Submodule>
 loadSubmodules(const fs::path &owner, const std::string &parentSourceUrl) {
     const CommandResult index =
-        runGit(owner, {"ls-files", "--stage", "-z"});
+        runGit(owner, {"ls-files", "--stage", "-z"}); // GCOVR_EXCL_BR_LINE
     requireSuccess(index, "failed to read submodule index in " +
                               owner.string());
     const std::vector<Gitlink> links = parseGitlinks(index.out);
@@ -911,7 +911,7 @@ loadSubmodules(const fs::path &owner, const std::string &parentSourceUrl) {
 
     const fs::path gitmodules = owner / ".gitmodules";
     const CommandResult config = runGit( // GCOVR_EXCL_BR_LINE
-        owner, {"config", "--file", gitmodules.string(), "--list", "-z"});
+        owner, {"config", "--file", gitmodules.string(), "--list", "-z"}); // GCOVR_EXCL_BR_LINE
     requireSuccess(config,
                    "failed to read " + gitmodules.string());
     const std::map<std::string, SubmoduleConfig> configs =
@@ -1000,7 +1000,7 @@ static fs::path tempCachePath(const fs::path &cachePath) {
 static void validateBareRepository(const fs::path &owner,
                                    const fs::path &cachePath) {
     const CommandResult result =
-        runBareGit(owner, cachePath, {"rev-parse", "--is-bare-repository"});
+        runBareGit(owner, cachePath, {"rev-parse", "--is-bare-repository"}); // GCOVR_EXCL_BR_LINE
     if (result.status != 0 ||
         trimWhitespace(result.out) != "true") { // GCOVR_EXCL_BR_LINE
         throw SextantError("cache path is not a bare Git repository: " +
@@ -1011,7 +1011,7 @@ static void validateBareRepository(const fs::path &owner,
 static bool cacheHasCommit(const fs::path &owner, const fs::path &cachePath,
                            const std::string &commit) {
     const CommandResult result = runBareGit( // GCOVR_EXCL_BR_LINE
-        owner, cachePath, {"cat-file", "-e", commit + "^{commit}"});
+        owner, cachePath, {"cat-file", "-e", commit + "^{commit}"}); // GCOVR_EXCL_BR_LINE
     return result.status == 0;
 }
 
@@ -1019,7 +1019,7 @@ static void pinCommit(const fs::path &owner, const fs::path &cachePath,
                       const std::string &commit) {
     const CommandResult result = runBareGit( // GCOVR_EXCL_BR_LINE
         owner, cachePath,
-        {"update-ref", "refs/heads/sextant/commits/" + commit, commit});
+        {"update-ref", "refs/heads/sextant/commits/" + commit, commit}); // GCOVR_EXCL_BR_LINE
     requireSuccess(result, "failed to pin submodule commit " + commit +
                                " in " + cachePath.string());
 }
@@ -1032,7 +1032,7 @@ static void fetchMissingCommit(const fs::path &owner,
     const CommandResult direct =
         runBareGit(owner, cachePath, // GCOVR_EXCL_BR_LINE
                    {"fetch", "--quiet", "--no-tags", "--", sourceUrl,
-                    commit + ":" + pinRef});
+                    commit + ":" + pinRef}); // GCOVR_EXCL_BR_LINE
     if (direct.status == 0 && cacheHasCommit(owner, cachePath, commit)) {
         return;
     }
@@ -1041,7 +1041,7 @@ static void fetchMissingCommit(const fs::path &owner,
         runBareGit(owner, cachePath, // GCOVR_EXCL_BR_LINE
                    {"fetch", "--quiet", "--no-tags", "--", sourceUrl,
                     "+refs/heads/*:refs/remotes/sextant/heads/*",
-                    "+refs/tags/*:refs/tags/*"});
+                    "+refs/tags/*:refs/tags/*"}); // GCOVR_EXCL_BR_LINE
     if (fallback.status != 0) {
         throw SextantError("failed to fetch submodule commit " + commit +
                            " from " + sourceUrl + ": " +
@@ -1070,7 +1070,7 @@ static void ensureCacheLocked(const fs::path &owner,
         try {
             const CommandResult clone = runGit( // GCOVR_EXCL_BR_LINE
                 owner, {"clone", "--bare", "--quiet", "--", sourceUrl,
-                        temporary.string()});
+                        temporary.string()}); // GCOVR_EXCL_BR_LINE
             requireSuccess(clone, "failed to clone submodule repository " +
                                       sourceUrl);
             if (!cacheHasCommit(owner, temporary, commit)) {
@@ -1121,7 +1121,7 @@ static bool prepareInitializedSubmodule(const fs::path &owner,
     const CommandResult fetch = runGit( // GCOVR_EXCL_BR_LINE
         worktree,
         {"-c", "protocol.file.allow=always", "fetch", "--quiet", "--no-tags",
-         "--", cachePath.string(), "refs/heads/sextant/commits/" + commit});
+         "--", cachePath.string(), "refs/heads/sextant/commits/" + commit}); // GCOVR_EXCL_BR_LINE
     requireSuccess(fetch, "failed to fetch submodule " + path +
                               " from cache");
     return true;
@@ -1131,7 +1131,7 @@ static void runSubmoduleUpdate(const fs::path &owner,
                                const std::string &path,
                                bool noFetch) {
     std::vector<std::string> arguments = {
-        "-c", "protocol.file.allow=always", "submodule", "update", "--init"};
+        "-c", "protocol.file.allow=always", "submodule", "update", "--init"}; // GCOVR_EXCL_BR_LINE
     if (noFetch) {
         arguments.push_back("--no-fetch");
     }
@@ -1148,7 +1148,7 @@ static void configureSubmodule(const fs::path &owner,
                                const fs::path &cachePath) {
     const CommandResult config = runGit( // GCOVR_EXCL_BR_LINE
         owner, {"config", "--local", "--replace-all",
-                "submodule." + name + ".url", cachePath.string()});
+                "submodule." + name + ".url", cachePath.string()}); // GCOVR_EXCL_BR_LINE
     requireSuccess(config, "failed to configure submodule " + name);
     const bool initialized =
         prepareInitializedSubmodule(owner, path, commit, cachePath);
@@ -1161,7 +1161,7 @@ static void configureLocalSubmodule(const fs::path &owner,
                                     const std::string &sourceUrl) {
     const CommandResult config = runGit( // GCOVR_EXCL_BR_LINE
         owner, {"config", "--local", "--replace-all",
-                "submodule." + name + ".url", sourceUrl});
+                "submodule." + name + ".url", sourceUrl}); // GCOVR_EXCL_BR_LINE
     requireSuccess(config, "failed to configure submodule " + name);
     runSubmoduleUpdate(owner, path, false);
 }

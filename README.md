@@ -155,13 +155,13 @@ sh scripts/test.sh
 `sextant plan`, checks the golden runner CLI, runs the CLI and submodule cache
 integration tests, and then runs the coverage gate.
 
-`sh scripts/test-cpp-coverage.sh` builds coverage-instrumented `sextant` and
-doctest binaries, runs the doctest, golden, CLI, and submodule integration
-suites against them, and enforces 100% line, branch, and function coverage for
-`src/sextant.cpp` via `gcovr`. The coverage builds use `g++` (override with
-`COVERAGE_CXX`) so `gcovr` can read the coverage data. Compiler-generated
-throw and non-code branches and untestable OS-failure paths are excluded. It
-can be run on its own:
+`sh scripts/test-cpp-coverage.sh` builds one coverage-instrumented test
+binary, runs the doctest, golden, CLI, and submodule integration suites against
+it, and enforces coverage for `src/sextant.cpp` via `gcovr`. The coverage
+builds use `g++` (override with `COVERAGE_CXX`) so `gcovr` can read the
+coverage data. Compiler-generated throw and non-code branches and untestable
+OS-failure paths are excluded. The script also enforces 100% function coverage
+so it remains compatible with older `gcovr` releases. It can be run on its own:
 
 ```sh
 sh scripts/test-cpp-coverage.sh

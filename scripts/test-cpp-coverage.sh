@@ -8,11 +8,9 @@ mkdir -p "$build"
 
 coverage_cxx="${COVERAGE_CXX:-g++}"
 "$coverage_cxx" -std=c++20 --coverage -O0 -g -Wall -Wextra -Wpedantic \
-  "$root/src/sextant.cpp" -o "$build/sextant"
-"$coverage_cxx" -std=c++20 --coverage -O0 -g -Wall -Wextra -Wpedantic \
-  "$root/test/sextant-doctest.cpp" -o "$build/sextant-doctest"
+  "$root/test/sextant-doctest.cpp" -o "$build/sextant"
 
-"$build/sextant-doctest" --no-version
+SEXTANT_RUN_DOCTEST=1 "$build/sextant" --no-version
 sh "$root/scripts/golden-runner.sh" "$build/sextant" plan
 SEXTANT_BIN="$build/sextant" sh "$root/test/cli.test.sh"
 SEXTANT_BIN="$build/sextant" sh "$root/test/submodules.test.sh"
