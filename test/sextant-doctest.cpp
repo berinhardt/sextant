@@ -217,6 +217,18 @@ TEST_CASE("absoluteLocalSubmoduleUrl makes local sources absolute") {
           "https://example.com/foo.git");
     CHECK(absoluteLocalSubmoduleUrl(dir.path(), "git@example.com:foo.git") ==
           "git@example.com:foo.git");
+    CHECK(absoluteLocalSubmoduleUrl(dir.path(), "file:///tmp/group/foo") ==
+          "file:///tmp/group/foo");
+}
+
+TEST_CASE("isLocalSubmoduleRemote separates local and network remotes") {
+    CHECK(isLocalSubmoduleRemote("/tmp/group/foo"));
+    CHECK(isLocalSubmoduleRemote("../foo"));
+    CHECK(isLocalSubmoduleRemote("foo"));
+    CHECK(isLocalSubmoduleRemote("file:///tmp/group/foo"));
+    CHECK_FALSE(isLocalSubmoduleRemote("https://example.com/foo.git"));
+    CHECK_FALSE(isLocalSubmoduleRemote("ssh://git@example.com/foo.git"));
+    CHECK_FALSE(isLocalSubmoduleRemote("git@example.com:org/foo.git"));
 }
 
 TEST_CASE("runCommand reports working directory failures") {

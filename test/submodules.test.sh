@@ -12,6 +12,7 @@ trap 'cleanup; exit 1' HUP INT TERM
 
 setup_config="$tmp/setup.gitconfig"
 run_config="$tmp/run.gitconfig"
+mkdir -p "$tmp/home" "$tmp/remotes"
 printf '%s\n' \
   '[user]' \
   '	name = Sextant Test' \
@@ -26,7 +27,10 @@ printf '%s\n' \
   '	email = sextant@example.test' \
   '[init]' \
   '	defaultBranch = main' >"$run_config"
-mkdir -p "$tmp/home"
+printf '[url "file://%s/"]\n\tinsteadOf = https://git.example/\n' \
+  "$tmp/remotes" >>"$setup_config"
+printf '[url "file://%s/"]\n\tinsteadOf = https://git.example/\n' \
+  "$tmp/remotes" >>"$run_config"
 
 gsetup() {
   GIT_CONFIG_GLOBAL=$setup_config GIT_CONFIG_NOSYSTEM=1 HOME="$tmp/home" git "$@"
@@ -58,6 +62,26 @@ commit_file() {
   gsetup -C "$repo" commit -qm "$message"
 }
 
+make_super() {
+  repo=$1
+  url=$2
+  sha=$3
+  new_repo "$repo"
+  commit_file "$repo" README.md top super
+  write_file "$repo/.gitmodules" "[submodule \"sub\"]
+	path = sub
+	url = $url"
+  gsetup -C "$repo" update-index --add --cacheinfo "160000,$sha,sub"
+  gsetup -C "$repo" add .gitmodules
+  gsetup -C "$repo" commit -qm submodule
+}
+
+remove_submodule() {
+  repo=$1
+  rm -rf "$repo/sub" "$repo/.git/modules/sub"
+  grun -C "$repo" config --remove-section submodule.sub
+}
+
 run_sextant() {
   repo=$1
   shift
@@ -71,203 +95,235 @@ run_sextant() {
   set -e
 }
 
-# A superproject with one relative-URL submodule is initialized from a fresh cache.
-base="$tmp/basic"
-new_repo "$base/group/foo"
-commit_file "$base/group/foo" f one first
-foo_sha=$(gsetup -C "$base/group/foo" rev-parse HEAD)
+expect_success() {
+  if [ "$status" -ne 0 ] || [ -s "$tmp/stdout" ] || [ -s "$tmp/stderr" ]; then
+    cat "$tmp/stdout" "$tmp/stderr" >&2
+    exit 1
+  fi
+}
 
-new_repo "$base/group/super"
-commit_file "$base/group/super" README.md top super
-gsetup -C "$base/group/super" remote add origin "$base/group/super-origin.git"
-write_file "$base/group/super/.gitmodules" '[submodule "sub"]
-	path = sub
-	url = ../foo'
-gsetup -C "$base/group/super" update-index --add \
-  --cacheinfo "160000,$foo_sha,sub"
-gsetup -C "$base/group/super" add .gitmodules
-gsetup -C "$base/group/super" commit -qm submodule
+cache_key() {
+  printf '%s' "$1" | sha256sum | cut -d' ' -f1
+}
 
-store="$base/store"
-run_sextant "$base/group/super" --store "$store"
-if [ "$status" -ne 0 ]; then
-  cat "$tmp/stderr" >&2
-  exit 1
-fi
-[ ! -s "$tmp/stdout" ]
-[ ! -s "$tmp/stderr" ]
+# Local filesystem remotes are configured directly and do not use the cache.
+local="$tmp/local"
+new_repo "$local/group/foo"
+commit_file "$local/group/foo" f one first
+local_sha=$(gsetup -C "$local/group/foo" rev-parse HEAD)
+make_super "$local/group/super" ../foo "$local_sha"
+gsetup -C "$local/group/super" remote add origin "$local/group/super-origin.git"
+local_store="$local/store"
+run_sextant "$local/group/super" --store "$local_store"
+expect_success
+local_real=$(CDPATH= cd -- "$local" && pwd -P)
+local_source="$local_real/group/foo"
+[ "$(grun -C "$local/group/super" config --local --get submodule.sub.url)" = \
+  "$local_source" ]
+[ "$(grun -C "$local/group/super/sub" rev-parse HEAD)" = "$local_sha" ]
+[ "$(cat "$local/group/super/sub/f")" = one ]
+[ -z "$(find "$local_store" -mindepth 1 -print)" ]
 
-cache=$(grun -C "$base/group/super" config --local --get submodule.sub.url)
-store_real=$(CDPATH= cd -- "$store" && pwd -P)
-base_real=$(CDPATH= cd -- "$base" && pwd -P)
-source_real="$base_real/group/foo"
-expected_key=$(printf '%s' "$source_real" | sha256sum | cut -d' ' -f1)
-[ "$cache" = "$store_real/$expected_key.git" ]
-[ "$(grun --git-dir="$cache" rev-parse --is-bare-repository)" = true ]
-grun --git-dir="$cache" cat-file -e "$foo_sha^{commit}"
-pin=$(grun --git-dir="$cache" rev-parse --verify \
-  "refs/heads/sextant/commits/$foo_sha")
-[ "$pin" = "$foo_sha" ]
-[ "$(grun -C "$base/group/super/sub" rev-parse HEAD)" = "$foo_sha" ]
-[ "$(cat "$base/group/super/sub/f")" = one ]
-
-run_sextant "$base/group/super" "--store=$store"
-if [ "$status" -ne 0 ]; then
-  cat "$tmp/stderr" >&2
-  exit 1
-fi
-[ ! -s "$tmp/stdout" ]
-[ ! -s "$tmp/stderr" ]
-
-# The cache is sufficient after the source repository and submodule checkout disappear.
-rm -rf "$base/group/foo" "$base/group/super/sub" \
-  "$base/group/super/.git/modules/sub"
-grun -C "$base/group/super" config --remove-section submodule.sub
-run_sextant "$base/group/super" --store "$store"
-if [ "$status" -ne 0 ]; then
-  cat "$tmp/stderr" >&2
-  exit 1
-fi
-[ ! -s "$tmp/stdout" ]
-[ ! -s "$tmp/stderr" ]
-cache2=$(grun -C "$base/group/super" config --local --get submodule.sub.url)
-[ "$cache2" = "$cache" ]
-[ "$(grun -C "$base/group/super/sub" rev-parse HEAD)" = "$foo_sha" ]
-
-# An existing cache is updated when the recorded commit is missing.
-second="$tmp/second"
-new_repo "$second/group/foo"
-commit_file "$second/group/foo" f one first
-first_sha=$(gsetup -C "$second/group/foo" rev-parse HEAD)
-new_repo "$second/group/super"
-commit_file "$second/group/super" README.md top super
-gsetup -C "$second/group/super" remote add origin "$second/group/super-origin.git"
-write_file "$second/group/super/.gitmodules" '[submodule "sub"]
-	path = sub
-	url = ../foo'
-gsetup -C "$second/group/super" update-index --add \
-  --cacheinfo "160000,$first_sha,sub"
-gsetup -C "$second/group/super" add .gitmodules
-gsetup -C "$second/group/super" commit -qm submodule
-
-second_store="$second/store"
-run_sextant "$second/group/super" --store "$second_store"
-if [ "$status" -ne 0 ]; then
-  cat "$tmp/stderr" >&2
-  exit 1
-fi
-second_cache=$(grun -C "$second/group/super" config --local --get \
-  submodule.sub.url)
-
-commit_file "$second/group/foo" f two second
-second_sha=$(gsetup -C "$second/group/foo" rev-parse HEAD)
-commit_file "$second/group/foo" f three extra
-gsetup -C "$second/group/super" update-index --cacheinfo \
-  "160000,$second_sha,sub"
-! grun --git-dir="$second_cache" cat-file -e "$second_sha^{commit}" \
-  2>/dev/null
-
-run_sextant "$second/group/super" --store "$second_store"
-if [ "$status" -ne 0 ]; then
-  cat "$tmp/stderr" >&2
-  exit 1
-fi
-[ "$(grun -C "$second/group/super/sub" rev-parse HEAD)" = "$second_sha" ]
-grun --git-dir="$second_cache" cat-file -e "$first_sha^{commit}"
-grun --git-dir="$second_cache" cat-file -e "$second_sha^{commit}"
-pin=$(grun --git-dir="$second_cache" rev-parse --verify \
-  "refs/heads/sextant/commits/$second_sha")
-[ "$pin" = "$second_sha" ]
-
-# A failed fetch leaves the valid cache and checkout untouched.
-commit_file "$second/group/foo" f four fourth
-third_sha=$(gsetup -C "$second/group/foo" rev-parse HEAD)
-gsetup -C "$second/group/super" update-index --cacheinfo \
-  "160000,$third_sha,sub"
-mv "$second/group/foo" "$second/group/foo-gone"
-run_sextant "$second/group/super" --store "$second_store"
+# Local remotes are not cached: removing the source makes reinit fail.
+rm -rf "$local/group/foo"
+remove_submodule "$local/group/super"
+run_sextant "$local/group/super" --store "$local_store"
 [ "$status" -eq 1 ]
 [ ! -s "$tmp/stdout" ]
 grep -q '^sextant: ' "$tmp/stderr"
-[ "$(grun -C "$second/group/super/sub" rev-parse HEAD)" = "$second_sha" ]
-grun --git-dir="$second_cache" cat-file -e "$second_sha^{commit}"
-! grun --git-dir="$second_cache" cat-file -e "$third_sha^{commit}" \
-  2>/dev/null
-! grun --git-dir="$second_cache" rev-parse --verify \
-  "refs/heads/sextant/commits/$third_sha" >/dev/null 2>&1
+[ ! -e "$local/group/super/sub" ]
+[ -z "$(find "$local_store" -mindepth 1 -print)" ]
 
-# A missing source with no cache fails without publishing a partial cache.
-missing="$tmp/missing"
-new_repo "$missing/group/super"
-commit_file "$missing/group/super" README.md top super
-gsetup -C "$missing/group/super" remote add origin \
-  "$missing/group/super-origin.git"
-write_file "$missing/group/super/.gitmodules" '[submodule "sub"]
+# file:// URLs are local remotes and are served directly.
+local_file="$tmp/local-file"
+new_repo "$local_file/foo"
+commit_file "$local_file/foo" f one first
+file_sha=$(gsetup -C "$local_file/foo" rev-parse HEAD)
+file_url="file://$local_file/foo"
+make_super "$local_file/super" "$file_url" "$file_sha"
+file_store="$local_file/store"
+run_sextant "$local_file/super" --store "$file_store"
+expect_success
+[ "$(grun -C "$local_file/super" config --local --get submodule.sub.url)" = \
+  "$file_url" ]
+[ "$(grun -C "$local_file/super/sub" rev-parse HEAD)" = "$file_sha" ]
+[ -z "$(find "$file_store" -mindepth 1 -print)" ]
+
+# Relative local URLs resolve against the current branch's remote, not always origin.
+branch_remote="$tmp/branch-remote"
+new_repo "$branch_remote/group/foo"
+commit_file "$branch_remote/group/foo" f one first
+branch_sha=$(gsetup -C "$branch_remote/group/foo" rev-parse HEAD)
+make_super "$branch_remote/super" ../foo "$branch_sha"
+gsetup -C "$branch_remote/super" remote add upstream \
+  "$branch_remote/group/super-origin.git"
+gsetup -C "$branch_remote/super" remote add origin \
+  "$branch_remote/wrong/super-origin.git"
+gsetup -C "$branch_remote/super" config branch.main.remote upstream
+run_sextant "$branch_remote/super" --store "$branch_remote/store"
+expect_success
+branch_real=$(CDPATH= cd -- "$branch_remote" && pwd -P)
+[ "$(grun -C "$branch_remote/super" config --local --get submodule.sub.url)" = \
+  "$branch_real/group/foo" ]
+[ "$(grun -C "$branch_remote/super/sub" rev-parse HEAD)" = "$branch_sha" ]
+
+# Nested local remotes resolve relative URLs against the original parent source.
+local_recursive="$tmp/local-recursive"
+new_repo "$local_recursive/group/bar"
+commit_file "$local_recursive/group/bar" f inner inner
+local_bar_sha=$(gsetup -C "$local_recursive/group/bar" rev-parse HEAD)
+new_repo "$local_recursive/group/foo"
+commit_file "$local_recursive/group/foo" f outer outer
+write_file "$local_recursive/group/foo/.gitmodules" '[submodule "inner"]
+	path = inner
+	url = ../bar'
+gsetup -C "$local_recursive/group/foo" update-index --add \
+  --cacheinfo "160000,$local_bar_sha,inner"
+gsetup -C "$local_recursive/group/foo" add .gitmodules
+gsetup -C "$local_recursive/group/foo" commit -qm inner
+local_foo_sha=$(gsetup -C "$local_recursive/group/foo" rev-parse HEAD)
+new_repo "$local_recursive/super"
+commit_file "$local_recursive/super" README.md top super
+gsetup -C "$local_recursive/super" remote add origin ../group/super-origin.git
+write_file "$local_recursive/super/.gitmodules" '[submodule "sub"]
 	path = sub
-	url = ../absent'
-gsetup -C "$missing/group/super" update-index --add \
-  --cacheinfo "160000,$foo_sha,sub"
-gsetup -C "$missing/group/super" add .gitmodules
-gsetup -C "$missing/group/super" commit -qm submodule
-missing_store="$missing/store"
-run_sextant "$missing/group/super" --store "$missing_store"
+	url = ../foo'
+gsetup -C "$local_recursive/super" update-index --add \
+  --cacheinfo "160000,$local_foo_sha,sub"
+gsetup -C "$local_recursive/super" add .gitmodules
+gsetup -C "$local_recursive/super" commit -qm submodule
+local_recursive_store="$local_recursive/store"
+run_sextant "$local_recursive/super" --store "$local_recursive_store"
+expect_success
+local_recursive_real=$(CDPATH= cd -- "$local_recursive" && pwd -P)
+[ "$(grun -C "$local_recursive/super" config --local --get submodule.sub.url)" = \
+  "$local_recursive_real/group/foo" ]
+[ "$(grun -C "$local_recursive/super/sub" config --local --get \
+  submodule.inner.url)" = "$local_recursive_real/group/bar" ]
+[ "$(grun -C "$local_recursive/super/sub" rev-parse HEAD)" = "$local_foo_sha" ]
+[ "$(grun -C "$local_recursive/super/sub/inner" rev-parse HEAD)" = \
+  "$local_bar_sha" ]
+[ -z "$(find "$local_recursive_store" -mindepth 1 -print)" ]
+
+# Network remotes are cached by their resolved URL.
+net_basic="$tmp/net-basic"
+new_repo "$tmp/remotes/netbasic"
+commit_file "$tmp/remotes/netbasic" f one first
+netbasic_sha=$(gsetup -C "$tmp/remotes/netbasic" rev-parse HEAD)
+make_super "$net_basic/super" ../netbasic "$netbasic_sha"
+gsetup -C "$net_basic/super" remote add origin https://git.example/super.git
+net_basic_store="$net_basic/store"
+run_sextant "$net_basic/super" --store "$net_basic_store"
+expect_success
+netbasic_key=$(cache_key https://git.example/netbasic)
+net_basic_real=$(CDPATH= cd -- "$net_basic" && pwd -P)
+net_basic_cache="$net_basic_real/store/$netbasic_key.git"
+[ "$(grun -C "$net_basic/super" config --local --get submodule.sub.url)" = \
+  "$net_basic_cache" ]
+[ "$(grun --git-dir="$net_basic_cache" rev-parse --is-bare-repository)" = true ]
+grun --git-dir="$net_basic_cache" cat-file -e "$netbasic_sha^{commit}"
+[ "$(grun --git-dir="$net_basic_cache" rev-parse --verify \
+  "refs/heads/sextant/commits/$netbasic_sha")" = "$netbasic_sha" ]
+[ "$(grun -C "$net_basic/super/sub" rev-parse HEAD)" = "$netbasic_sha" ]
+
+run_sextant "$net_basic/super" "--store=$net_basic_store"
+expect_success
+
+# A cached network commit works offline after the source and checkout disappear.
+rm -rf "$tmp/remotes/netbasic"
+remove_submodule "$net_basic/super"
+run_sextant "$net_basic/super" --store "$net_basic_store"
+expect_success
+[ "$(grun -C "$net_basic/super" config --local --get submodule.sub.url)" = \
+  "$net_basic_cache" ]
+[ "$(grun -C "$net_basic/super/sub" rev-parse HEAD)" = "$netbasic_sha" ]
+
+# Existing network caches fetch newly pinned commits and remain valid on failure.
+net_update="$tmp/net-update"
+new_repo "$tmp/remotes/netupdate"
+commit_file "$tmp/remotes/netupdate" f one first
+netu_first=$(gsetup -C "$tmp/remotes/netupdate" rev-parse HEAD)
+make_super "$net_update/super" ../netupdate "$netu_first"
+gsetup -C "$net_update/super" remote add origin https://git.example/super.git
+net_update_store="$net_update/store"
+run_sextant "$net_update/super" --store "$net_update_store"
+expect_success
+net_update_real=$(CDPATH= cd -- "$net_update" && pwd -P)
+netu_cache="$net_update_real/store/$(cache_key https://git.example/netupdate).git"
+
+commit_file "$tmp/remotes/netupdate" f two second
+netu_second=$(gsetup -C "$tmp/remotes/netupdate" rev-parse HEAD)
+commit_file "$tmp/remotes/netupdate" f three extra
+gsetup -C "$net_update/super" update-index --cacheinfo \
+  "160000,$netu_second,sub"
+! grun --git-dir="$netu_cache" cat-file -e "$netu_second^{commit}" 2>/dev/null
+run_sextant "$net_update/super" --store "$net_update_store"
+expect_success
+[ "$(grun -C "$net_update/super/sub" rev-parse HEAD)" = "$netu_second" ]
+grun --git-dir="$netu_cache" cat-file -e "$netu_first^{commit}"
+grun --git-dir="$netu_cache" cat-file -e "$netu_second^{commit}"
+[ "$(grun --git-dir="$netu_cache" rev-parse --verify \
+  "refs/heads/sextant/commits/$netu_second")" = "$netu_second" ]
+
+# A failed network fetch leaves the valid cache and checkout untouched.
+commit_file "$tmp/remotes/netupdate" f four fourth
+netu_third=$(gsetup -C "$tmp/remotes/netupdate" rev-parse HEAD)
+gsetup -C "$net_update/super" update-index --cacheinfo \
+  "160000,$netu_third,sub"
+mv "$tmp/remotes/netupdate" "$tmp/remotes/netupdate-gone"
+run_sextant "$net_update/super" --store "$net_update_store"
 [ "$status" -eq 1 ]
 [ ! -s "$tmp/stdout" ]
 grep -q '^sextant: ' "$tmp/stderr"
-[ ! -e "$missing/group/super/sub" ]
-! grun -C "$missing/group/super" config --local --get submodule.sub.url \
+[ "$(grun -C "$net_update/super/sub" rev-parse HEAD)" = "$netu_second" ]
+grun --git-dir="$netu_cache" cat-file -e "$netu_second^{commit}"
+! grun --git-dir="$netu_cache" cat-file -e "$netu_third^{commit}" 2>/dev/null
+! grun --git-dir="$netu_cache" rev-parse --verify \
+  "refs/heads/sextant/commits/$netu_third" >/dev/null 2>&1
+
+# A missing network source with no cache fails without publishing a partial cache.
+net_missing="$tmp/net-missing"
+make_super "$net_missing/super" https://git.example/absent "$netbasic_sha"
+net_missing_store="$net_missing/store"
+run_sextant "$net_missing/super" --store "$net_missing_store"
+[ "$status" -eq 1 ]
+[ ! -s "$tmp/stdout" ]
+grep -q '^sextant: ' "$tmp/stderr"
+[ ! -e "$net_missing/super/sub" ]
+! grun -C "$net_missing/super" config --local --get submodule.sub.url \
   >/dev/null 2>&1
-[ -z "$(find "$missing_store" -mindepth 1 -maxdepth 1 \
+[ -z "$(find "$net_missing_store" -mindepth 1 -maxdepth 1 \
   ! -name '*.lock' -print)" ]
 
-# A fetched source that does not contain the pinned commit fails cleanly.
-absent="$tmp/absent-commit"
-new_repo "$absent/group/foo"
-commit_file "$absent/group/foo" f one first
-absent_source=$(CDPATH= cd -- "$absent/group/foo" && pwd -P)
-new_repo "$absent/group/super"
-commit_file "$absent/group/super" README.md top super
-write_file "$absent/group/super/.gitmodules" "[submodule \"sub\"]
-	path = sub
-	url = $absent_source"
-gsetup -C "$absent/group/super" update-index --add \
-  --cacheinfo "160000,1111111111111111111111111111111111111111,sub"
-gsetup -C "$absent/group/super" add .gitmodules
-gsetup -C "$absent/group/super" commit -qm submodule
-absent_store="$absent/store"
-run_sextant "$absent/group/super" --store "$absent_store"
+# A fetched network source without the pinned commit fails cleanly.
+net_absent="$tmp/net-absent-commit"
+new_repo "$tmp/remotes/netabsent"
+commit_file "$tmp/remotes/netabsent" f one first
+make_super "$net_absent/super" https://git.example/netabsent \
+  1111111111111111111111111111111111111111
+net_absent_store="$net_absent/store"
+run_sextant "$net_absent/super" --store "$net_absent_store"
 [ "$status" -eq 1 ]
 [ ! -s "$tmp/stdout" ]
 grep -q '^sextant: submodule commit 1111111111111111111111111111111111111111 not found' \
   "$tmp/stderr"
-[ ! -e "$absent/group/super/sub" ]
-[ -z "$(find "$absent_store" -mindepth 1 -maxdepth 1 \
+[ ! -e "$net_absent/super/sub" ]
+[ -z "$(find "$net_absent_store" -mindepth 1 -maxdepth 1 \
   ! -name '*.lock' -print)" ]
 
 # A direct fetch that reports success without fetching falls back to refs.
-fallback="$tmp/fetch-fallback"
-new_repo "$fallback/group/foo"
-commit_file "$fallback/group/foo" f one first
-fallback_first=$(gsetup -C "$fallback/group/foo" rev-parse HEAD)
-new_repo "$fallback/group/super"
-commit_file "$fallback/group/super" README.md top super
-write_file "$fallback/group/super/.gitmodules" "[submodule \"sub\"]
-	path = sub
-	url = $fallback/group/foo"
-gsetup -C "$fallback/group/super" update-index --add \
-  --cacheinfo "160000,$fallback_first,sub"
-gsetup -C "$fallback/group/super" add .gitmodules
-gsetup -C "$fallback/group/super" commit -qm submodule
-run_sextant "$fallback/group/super" --store "$fallback/store"
-if [ "$status" -ne 0 ]; then
-  cat "$tmp/stderr" >&2
-  exit 1
-fi
-commit_file "$fallback/group/foo" f two second
-fallback_second=$(gsetup -C "$fallback/group/foo" rev-parse HEAD)
-gsetup -C "$fallback/group/super" update-index --cacheinfo \
-  "160000,$fallback_second,sub"
-mkdir -p "$fallback/bin"
+net_fallback="$tmp/net-fallback"
+new_repo "$tmp/remotes/netfallback"
+commit_file "$tmp/remotes/netfallback" f one first
+netf_first=$(gsetup -C "$tmp/remotes/netfallback" rev-parse HEAD)
+make_super "$net_fallback/super" https://git.example/netfallback "$netf_first"
+run_sextant "$net_fallback/super" --store "$net_fallback/store"
+expect_success
+commit_file "$tmp/remotes/netfallback" f two second
+netf_second=$(gsetup -C "$tmp/remotes/netfallback" rev-parse HEAD)
+gsetup -C "$net_fallback/super" update-index --cacheinfo \
+  "160000,$netf_second,sub"
+mkdir -p "$net_fallback/bin"
 real_git=$(command -v git)
 {
   printf '#!/bin/sh\n'
@@ -277,14 +333,14 @@ real_git=$(command -v git)
   printf '  esac\n'
   printf 'done\n'
   printf 'exec "%s" "$@"\n' "$real_git"
-} >"$fallback/bin/git"
-chmod +x "$fallback/bin/git"
+} >"$net_fallback/bin/git"
+chmod +x "$net_fallback/bin/git"
 set +e
 (
-  cd "$fallback/group/super"
-  PATH="$fallback/bin:$PATH" GIT_CONFIG_GLOBAL=$run_config \
+  cd "$net_fallback/super"
+  PATH="$net_fallback/bin:$PATH" GIT_CONFIG_GLOBAL=$run_config \
     GIT_CONFIG_NOSYSTEM=1 HOME="$tmp/home" \
-    "$binary" submodules --store "$fallback/store"
+    "$binary" submodules --store "$net_fallback/store"
 ) >"$tmp/stdout" 2>"$tmp/stderr"
 fallback_status=$?
 set -e
@@ -292,183 +348,101 @@ if [ "$fallback_status" -ne 0 ]; then
   cat "$tmp/stderr" >&2
   exit 1
 fi
-[ "$(grun -C "$fallback/group/super/sub" rev-parse HEAD)" = "$fallback_second" ]
+[ "$(grun -C "$net_fallback/super/sub" rev-parse HEAD)" = "$netf_second" ]
 
-# A non-directory path at the cache key is rejected.
-notdir="$tmp/cache-not-directory"
-new_repo "$notdir/group/foo"
-commit_file "$notdir/group/foo" f one first
-notdir_source=$(CDPATH= cd -- "$notdir/group/foo" && pwd -P)
-notdir_sha=$(gsetup -C "$notdir/group/foo" rev-parse HEAD)
-new_repo "$notdir/group/super"
-commit_file "$notdir/group/super" README.md top super
-write_file "$notdir/group/super/.gitmodules" "[submodule \"sub\"]
-	path = sub
-	url = $notdir_source"
-gsetup -C "$notdir/group/super" update-index --add \
-  --cacheinfo "160000,$notdir_sha,sub"
-gsetup -C "$notdir/group/super" add .gitmodules
-gsetup -C "$notdir/group/super" commit -qm submodule
-notdir_store="$notdir/store"
-mkdir -p "$notdir_store"
-notdir_key=$(printf '%s' "$notdir_source" | sha256sum | cut -d' ' -f1)
-: >"$notdir_store/$notdir_key.git"
-run_sextant "$notdir/group/super" --store "$notdir_store"
+# A non-directory path at the network cache key is rejected.
+net_notdir="$tmp/net-cache-not-directory"
+make_super "$net_notdir/super" https://git.example/notdir \
+  1111111111111111111111111111111111111111
+net_notdir_store="$net_notdir/store"
+mkdir -p "$net_notdir_store"
+: >"$net_notdir_store/$(cache_key https://git.example/notdir).git"
+run_sextant "$net_notdir/super" --store "$net_notdir_store"
 [ "$status" -eq 1 ]
 [ ! -s "$tmp/stdout" ]
 grep -q '^sextant: cache path is not a directory: ' "$tmp/stderr"
-[ ! -e "$notdir/group/super/sub" ]
+[ ! -e "$net_notdir/super/sub" ]
 
-# Relative URLs resolve against the current branch's remote, not always origin.
-branch_remote="$tmp/branch-remote"
-new_repo "$branch_remote/group/foo"
-commit_file "$branch_remote/group/foo" f one first
-branch_sha=$(gsetup -C "$branch_remote/group/foo" rev-parse HEAD)
-new_repo "$branch_remote/super"
-commit_file "$branch_remote/super" README.md top super
-gsetup -C "$branch_remote/super" remote add upstream \
-  "$branch_remote/group/super-origin.git"
-gsetup -C "$branch_remote/super" remote add origin \
-  "$branch_remote/wrong/super-origin.git"
-gsetup -C "$branch_remote/super" config branch.main.remote upstream
-write_file "$branch_remote/super/.gitmodules" '[submodule "sub"]
-	path = sub
-	url = ../foo'
-gsetup -C "$branch_remote/super" update-index --add \
-  --cacheinfo "160000,$branch_sha,sub"
-gsetup -C "$branch_remote/super" add .gitmodules
-gsetup -C "$branch_remote/super" commit -qm submodule
-run_sextant "$branch_remote/super" --store "$branch_remote/store"
-if [ "$status" -ne 0 ]; then
-  cat "$tmp/stderr" >&2
-  exit 1
-fi
-[ "$(grun -C "$branch_remote/super/sub" rev-parse HEAD)" = "$branch_sha" ]
-
-# An already-initialized submodule fetches missing commits from the cache without rewriting its remote.
-pre="$tmp/preinitialized"
-new_repo "$pre/group/foo"
-commit_file "$pre/group/foo" f one first
-pre_sha=$(gsetup -C "$pre/group/foo" rev-parse HEAD)
-for name in super-one super-two; do
-  new_repo "$pre/group/$name"
-  commit_file "$pre/group/$name" README.md top super
-  gsetup -C "$pre/group/$name" remote add origin \
-    "$pre/group/super-origin.git"
-  write_file "$pre/group/$name/.gitmodules" '[submodule "sub"]
-	path = sub
-	url = ../foo'
-  gsetup -C "$pre/group/$name" add .gitmodules
-done
-gsetup -C "$pre/group/super-one" update-index --add \
-  --cacheinfo "160000,$pre_sha,sub"
-gsetup -C "$pre/group/super-one" commit -qm submodule
-gsetup -C "$pre/group/super-one" submodule update --init -- sub \
+# An already-initialized network submodule fetches missing commits from cache.
+net_pre="$tmp/net-preinitialized"
+new_repo "$tmp/remotes/netpre"
+commit_file "$tmp/remotes/netpre" f one first
+netpre_sha=$(gsetup -C "$tmp/remotes/netpre" rev-parse HEAD)
+make_super "$net_pre/super-one" ../netpre "$netpre_sha"
+gsetup -C "$net_pre/super-one" remote add origin https://git.example/super.git
+make_super "$net_pre/super-two" ../netpre "$netpre_sha"
+gsetup -C "$net_pre/super-two" remote add origin https://git.example/super.git
+gsetup -C "$net_pre/super-one" submodule update --init -- sub \
   >/dev/null 2>&1
-[ "$(grun -C "$pre/group/super-one/sub" remote get-url origin)" = \
-  "$pre/group/foo" ]
+gsetup -C "$net_pre/super-one/sub" remote set-url origin \
+  https://git.example/netpre
+[ "$(grun -C "$net_pre/super-one/sub" config --get remote.origin.url)" = \
+  https://git.example/netpre ]
 
-commit_file "$pre/group/foo" f two second
-pre_next_sha=$(gsetup -C "$pre/group/foo" rev-parse HEAD)
-gsetup -C "$pre/group/super-two" update-index --add \
-  --cacheinfo "160000,$pre_next_sha,sub"
-gsetup -C "$pre/group/super-two" commit -qm submodule
-run_sextant "$pre/group/super-two" --store "$pre/store"
-if [ "$status" -ne 0 ]; then
-  cat "$tmp/stderr" >&2
-  exit 1
-fi
+commit_file "$tmp/remotes/netpre" f two second
+netpre_next=$(gsetup -C "$tmp/remotes/netpre" rev-parse HEAD)
+gsetup -C "$net_pre/super-two" update-index --cacheinfo \
+  "160000,$netpre_next,sub"
+run_sextant "$net_pre/super-two" --store "$net_pre/store"
+expect_success
+rm -rf "$tmp/remotes/netpre"
+gsetup -C "$net_pre/super-one" update-index --cacheinfo \
+  "160000,$netpre_next,sub"
+run_sextant "$net_pre/super-one" --store "$net_pre/store"
+expect_success
+[ "$(grun -C "$net_pre/super-one/sub" rev-parse HEAD)" = "$netpre_next" ]
+[ "$(grun -C "$net_pre/super-one/sub" config --get remote.origin.url)" = \
+  https://git.example/netpre ]
 
-rm -rf "$pre/group/foo"
-gsetup -C "$pre/group/super-one" update-index --cacheinfo \
-  "160000,$pre_next_sha,sub"
-run_sextant "$pre/group/super-one" --store "$pre/store"
-if [ "$status" -ne 0 ]; then
-  cat "$tmp/stderr" >&2
-  exit 1
-fi
-[ "$(grun -C "$pre/group/super-one/sub" rev-parse HEAD)" = "$pre_next_sha" ]
-[ "$(grun -C "$pre/group/super-one/sub" remote get-url origin)" = \
-  "$pre/group/foo" ]
-
-# Nested submodules use the cache and resolve relative URLs against the original parent URL.
-recursive="$tmp/recursive"
-new_repo "$recursive/group/bar"
-commit_file "$recursive/group/bar" f inner inner
-bar_sha=$(gsetup -C "$recursive/group/bar" rev-parse HEAD)
-
-new_repo "$recursive/group/foo"
-commit_file "$recursive/group/foo" f outer outer
-write_file "$recursive/group/foo/.gitmodules" '[submodule "inner"]
+# Nested network submodules use the cache and resolve relative URLs correctly.
+net_recursive="$tmp/net-recursive"
+new_repo "$tmp/remotes/netbar"
+commit_file "$tmp/remotes/netbar" f inner inner
+net_bar_sha=$(gsetup -C "$tmp/remotes/netbar" rev-parse HEAD)
+new_repo "$tmp/remotes/netfoo"
+commit_file "$tmp/remotes/netfoo" f outer outer
+write_file "$tmp/remotes/netfoo/.gitmodules" '[submodule "inner"]
 	path = inner
-	url = ../bar'
-gsetup -C "$recursive/group/foo" update-index --add \
-  --cacheinfo "160000,$bar_sha,inner"
-gsetup -C "$recursive/group/foo" add .gitmodules
-gsetup -C "$recursive/group/foo" commit -qm inner
-foo_outer_sha=$(gsetup -C "$recursive/group/foo" rev-parse HEAD)
+	url = ../netbar'
+gsetup -C "$tmp/remotes/netfoo" update-index --add \
+  --cacheinfo "160000,$net_bar_sha,inner"
+gsetup -C "$tmp/remotes/netfoo" add .gitmodules
+gsetup -C "$tmp/remotes/netfoo" commit -qm inner
+net_foo_sha=$(gsetup -C "$tmp/remotes/netfoo" rev-parse HEAD)
+make_super "$net_recursive/super" ../netfoo "$net_foo_sha"
+gsetup -C "$net_recursive/super" remote add origin https://git.example/super.git
+run_sextant "$net_recursive/super" --store "$net_recursive/store"
+expect_success
+net_recursive_real=$(CDPATH= cd -- "$net_recursive" && pwd -P)
+net_foo_cache="$net_recursive_real/store/$(cache_key https://git.example/netfoo).git"
+net_bar_cache="$net_recursive_real/store/$(cache_key https://git.example/netbar).git"
+[ "$(grun -C "$net_recursive/super" config --local --get submodule.sub.url)" = \
+  "$net_foo_cache" ]
+[ "$(grun -C "$net_recursive/super/sub" config --local --get \
+  submodule.inner.url)" = "$net_bar_cache" ]
+[ "$(grun -C "$net_recursive/super/sub" rev-parse HEAD)" = "$net_foo_sha" ]
+[ "$(grun -C "$net_recursive/super/sub/inner" rev-parse HEAD)" = \
+  "$net_bar_sha" ]
 
-new_repo "$recursive/super"
-commit_file "$recursive/super" README.md top super
-gsetup -C "$recursive/super" remote add origin ../group/super-origin.git
-write_file "$recursive/super/.gitmodules" '[submodule "sub"]
-	path = sub
-	url = ../foo'
-gsetup -C "$recursive/super" update-index --add \
-  --cacheinfo "160000,$foo_outer_sha,sub"
-gsetup -C "$recursive/super" add .gitmodules
-gsetup -C "$recursive/super" commit -qm submodule
+# Nested network caches work offline after source and checkout removal.
+rm -rf "$tmp/remotes/netfoo" "$tmp/remotes/netbar"
+rm -rf "$net_recursive/super/sub" "$net_recursive/super/.git/modules/sub"
+grun -C "$net_recursive/super" config --remove-section submodule.sub
+run_sextant "$net_recursive/super" --store "$net_recursive/store"
+expect_success
+[ "$(grun -C "$net_recursive/super/sub" rev-parse HEAD)" = "$net_foo_sha" ]
+[ "$(grun -C "$net_recursive/super/sub/inner" rev-parse HEAD)" = \
+  "$net_bar_sha" ]
 
-recursive_store="$recursive/store"
-run_sextant "$recursive/super" --store "$recursive_store"
-if [ "$status" -ne 0 ]; then
-  cat "$tmp/stderr" >&2
-  exit 1
-fi
-[ "$(grun -C "$recursive/super/sub" rev-parse HEAD)" = "$foo_outer_sha" ]
-[ "$(grun -C "$recursive/super/sub/inner" rev-parse HEAD)" = "$bar_sha" ]
-outer_cache=$(grun -C "$recursive/super" config --local --get \
-  submodule.sub.url)
-inner_cache=$(grun -C "$recursive/super/sub" config --local --get \
-  submodule.inner.url)
-[ -d "$outer_cache" ]
-[ -d "$inner_cache" ]
-[ "$outer_cache" != "$inner_cache" ]
-grun --git-dir="$outer_cache" cat-file -e "$foo_outer_sha^{commit}"
-grun --git-dir="$inner_cache" cat-file -e "$bar_sha^{commit}"
-[ "$(grun --git-dir="$inner_cache" rev-parse --verify \
-  "refs/heads/sextant/commits/$bar_sha")" = "$bar_sha" ]
-
-# Nested submodule caches work offline and survive checkout removal.
-rm -rf "$recursive/group/foo" "$recursive/group/bar" \
-  "$recursive/super/sub" "$recursive/super/.git/modules/sub"
-grun -C "$recursive/super" config --remove-section submodule.sub
-run_sextant "$recursive/super" --store "$recursive_store"
-if [ "$status" -ne 0 ]; then
-  cat "$tmp/stderr" >&2
-  exit 1
-fi
-[ "$(grun -C "$recursive/super/sub" rev-parse HEAD)" = "$foo_outer_sha" ]
-[ "$(grun -C "$recursive/super/sub/inner" rev-parse HEAD)" = "$bar_sha" ]
-
-# Concurrent runs sharing a cache entry serialize the clone through the per-entry lock.
-locking="$tmp/locking"
-new_repo "$locking/group/foo"
-commit_file "$locking/group/foo" f one first
-lock_sha=$(gsetup -C "$locking/group/foo" rev-parse HEAD)
+# Concurrent network runs serialize cache clones through the per-entry lock.
+locking="$tmp/net-locking"
+new_repo "$tmp/remotes/netlock"
+commit_file "$tmp/remotes/netlock" f one first
+lock_sha=$(gsetup -C "$tmp/remotes/netlock" rev-parse HEAD)
 for name in one two; do
-  new_repo "$locking/$name"
-  commit_file "$locking/$name" README.md top "$name"
-  gsetup -C "$locking/$name" remote add origin "$locking/group/super-origin.git"
-  write_file "$locking/$name/.gitmodules" '[submodule "sub"]
-	path = sub
-	url = ../foo'
-  gsetup -C "$locking/$name" update-index --add \
-    --cacheinfo "160000,$lock_sha,sub"
-  gsetup -C "$locking/$name" add .gitmodules
-  gsetup -C "$locking/$name" commit -qm submodule
+  make_super "$locking/$name" ../netlock "$lock_sha"
+  gsetup -C "$locking/$name" remote add origin https://git.example/super.git
 done
-
 mkdir -p "$locking/bin"
 real_git=$(command -v git)
 {
@@ -508,8 +482,11 @@ if [ "$one_status" -ne 0 ] || [ "$two_status" -ne 0 ]; then
   cat "$tmp/one.out" "$tmp/one.err" "$tmp/two.out" "$tmp/two.err" >&2
   exit 1
 fi
+locking_real=$(CDPATH= cd -- "$locking" && pwd -P)
+lock_cache="$locking_real/store/$(cache_key https://git.example/netlock).git"
 one_cache=$(grun -C "$locking/one" config --local --get submodule.sub.url)
 two_cache=$(grun -C "$locking/two" config --local --get submodule.sub.url)
-[ "$one_cache" = "$two_cache" ]
+[ "$one_cache" = "$lock_cache" ]
+[ "$two_cache" = "$lock_cache" ]
 [ "$(grun -C "$locking/one/sub" rev-parse HEAD)" = "$lock_sha" ]
 [ "$(grun -C "$locking/two/sub" rev-parse HEAD)" = "$lock_sha" ]

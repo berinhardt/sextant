@@ -746,6 +746,10 @@ static bool isLocalFilesystemUrl(const std::string &url) {
              (slash == std::string::npos || colon < slash));
 }
 
+static bool isLocalSubmoduleRemote(const std::string &url) {
+    return startsWith(url, "file://") || isLocalFilesystemUrl(url);
+}
+
 static std::string absoluteLocalSubmoduleUrl(const fs::path &owner,
                                              const std::string &url) {
     if (!isLocalFilesystemUrl(url)) {
@@ -1123,6 +1127,20 @@ static bool prepareInitializedSubmodule(const fs::path &owner,
     return true;
 }
 
+static void runSubmoduleUpdate(const fs::path &owner,
+                               const std::string &path,
+                               bool noFetch) {
+    std::vector<std::string> arguments = {
+        "-c", "protocol.file.allow=always", "submodule", "update", "--init"};
+    if (noFetch) {
+        arguments.push_back("--no-fetch");
+    }
+    arguments.push_back("--");
+    arguments.push_back(path);
+    const CommandResult update = runGit(owner, arguments);
+    requireSuccess(update, "failed to initialize submodule " + path);
+}
+
 static void configureSubmodule(const fs::path &owner,
                                const std::string &name,
                                const std::string &path,
@@ -1134,15 +1152,18 @@ static void configureSubmodule(const fs::path &owner,
     requireSuccess(config, "failed to configure submodule " + name);
     const bool initialized =
         prepareInitializedSubmodule(owner, path, commit, cachePath);
-    std::vector<std::string> updateArguments = {
-        "-c", "protocol.file.allow=always", "submodule", "update", "--init"};
-    if (initialized) {
-        updateArguments.push_back("--no-fetch");
-    }
-    updateArguments.push_back("--");
-    updateArguments.push_back(path);
-    const CommandResult update = runGit(owner, updateArguments);
-    requireSuccess(update, "failed to initialize submodule " + path);
+    runSubmoduleUpdate(owner, path, initialized);
+}
+
+static void configureLocalSubmodule(const fs::path &owner,
+                                    const std::string &name,
+                                    const std::string &path,
+                                    const std::string &sourceUrl) {
+    const CommandResult config = runGit( // GCOVR_EXCL_BR_LINE
+        owner, {"config", "--local", "--replace-all",
+                "submodule." + name + ".url", sourceUrl});
+    requireSuccess(config, "failed to configure submodule " + name);
+    runSubmoduleUpdate(owner, path, false);
 }
 
 static void processSubmoduleTree(const fs::path &owner,
@@ -1151,14 +1172,19 @@ static void processSubmoduleTree(const fs::path &owner,
     const std::vector<Submodule> submodules =
         loadSubmodules(owner, parentSourceUrl);
     for (const Submodule &submodule : submodules) {
-        const std::string key = Sha256::hex(submodule.url);
-        const fs::path cachePath = store / (key + ".git");
-        {
-            FileLock lock(store / (key + ".lock"));
-            ensureCacheLocked(owner, cachePath, submodule.url,
-                              submodule.commit);
-            configureSubmodule(owner, submodule.name, submodule.path,
-                               submodule.commit, cachePath);
+        if (isLocalSubmoduleRemote(submodule.url)) {
+            configureLocalSubmodule(owner, submodule.name, submodule.path,
+                                    submodule.url);
+        } else {
+            const std::string key = Sha256::hex(submodule.url);
+            const fs::path cachePath = store / (key + ".git");
+            {
+                FileLock lock(store / (key + ".lock"));
+                ensureCacheLocked(owner, cachePath, submodule.url,
+                                  submodule.commit);
+                configureSubmodule(owner, submodule.name, submodule.path,
+                                   submodule.commit, cachePath);
+            }
         }
         processSubmoduleTree(owner / submodule.path, store, submodule.url);
     }

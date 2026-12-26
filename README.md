@@ -77,23 +77,30 @@ For each submodule it:
 - resolves the source URL from `.gitmodules`; relative URLs are resolved
   against the default remote of the owning superproject, or against the
   original parent source URL for nested submodules.
-- keys the cache by the SHA-256 of that resolved URL and uses
-  `<store>/<sha256>.git` as a bare repository, with a sibling
-  `<store>/<sha256>.lock` file. An exclusive `flock` on that file covers the
-  cache check, clone or fetch, and submodule initialization.
-- reuses the cache without network access when it already contains the
-  recorded gitlink commit. Otherwise it clones or fetches from the source URL.
-  New caches are built in a temporary directory and renamed into place.
-- pins every requested commit at
-  `refs/heads/sextant/commits/<sha>` inside the bare cache so cache GC retains
-  it.
-- sets the owning superproject's local `submodule.<name>.url` to the absolute
-  cache path and runs `git submodule update --init` for that path. For an
-  already-initialized submodule, a missing commit is fetched from the cache
-  first and the checkout uses `--no-fetch`, so its existing remote is left
-  unchanged and is not contacted.
+- **Local remotes** (`file://` URLs and local filesystem paths) are served
+  directly. The owning superproject's local `submodule.<name>.url` is set to
+  the resolved local source and `git submodule update --init` is run with
+  `protocol.file.allow=always`. No cache entry, lock, or pin is created.
+  Local relative paths are converted to absolute paths so nested submodules
+  keep resolving against the original parent source.
+- **Network remotes** are cached:
+  - the cache is keyed by the SHA-256 of the resolved URL and uses
+    `<store>/<sha256>.git` as a bare repository, with a sibling
+    `<store>/<sha256>.lock` file. An exclusive `flock` on that file covers the
+    cache check, clone or fetch, and submodule initialization.
+  - the cache is reused without network access when it already contains the
+    recorded gitlink commit. Otherwise it clones or fetches from the source
+    URL. New caches are built in a temporary directory and renamed into place.
+  - every requested commit is pinned at
+    `refs/heads/sextant/commits/<sha>` inside the bare cache so cache GC
+    retains it.
+  - the owning superproject's local `submodule.<name>.url` is set to the
+    absolute cache path and `git submodule update --init` runs for that path.
+    For an already-initialized submodule, a missing commit is fetched from the
+    cache first and the checkout uses `--no-fetch`, so its existing remote is
+    left unchanged and is not contacted.
 
-The cache is not evicted or pruned by `sextant`.
+Neither local nor network processing evicts or prunes the cache.
 
 ## Behaviour
 
