@@ -2,7 +2,7 @@
 set -eu
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-binary="$root/build/sextant"
+binary=${SEXTANT_BIN:-"$root/build/sextant"}
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/sextant-submodules-test-XXXXXX")
 cleanup() {
   rm -rf "$tmp"
@@ -219,6 +219,105 @@ grep -q '^sextant: ' "$tmp/stderr"
   >/dev/null 2>&1
 [ -z "$(find "$missing_store" -mindepth 1 -maxdepth 1 \
   ! -name '*.lock' -print)" ]
+
+# A fetched source that does not contain the pinned commit fails cleanly.
+absent="$tmp/absent-commit"
+new_repo "$absent/group/foo"
+commit_file "$absent/group/foo" f one first
+absent_source=$(CDPATH= cd -- "$absent/group/foo" && pwd -P)
+new_repo "$absent/group/super"
+commit_file "$absent/group/super" README.md top super
+write_file "$absent/group/super/.gitmodules" "[submodule \"sub\"]
+	path = sub
+	url = $absent_source"
+gsetup -C "$absent/group/super" update-index --add \
+  --cacheinfo "160000,1111111111111111111111111111111111111111,sub"
+gsetup -C "$absent/group/super" add .gitmodules
+gsetup -C "$absent/group/super" commit -qm submodule
+absent_store="$absent/store"
+run_sextant "$absent/group/super" --store "$absent_store"
+[ "$status" -eq 1 ]
+[ ! -s "$tmp/stdout" ]
+grep -q '^sextant: submodule commit 1111111111111111111111111111111111111111 not found' \
+  "$tmp/stderr"
+[ ! -e "$absent/group/super/sub" ]
+[ -z "$(find "$absent_store" -mindepth 1 -maxdepth 1 \
+  ! -name '*.lock' -print)" ]
+
+# A direct fetch that reports success without fetching falls back to refs.
+fallback="$tmp/fetch-fallback"
+new_repo "$fallback/group/foo"
+commit_file "$fallback/group/foo" f one first
+fallback_first=$(gsetup -C "$fallback/group/foo" rev-parse HEAD)
+new_repo "$fallback/group/super"
+commit_file "$fallback/group/super" README.md top super
+write_file "$fallback/group/super/.gitmodules" "[submodule \"sub\"]
+	path = sub
+	url = $fallback/group/foo"
+gsetup -C "$fallback/group/super" update-index --add \
+  --cacheinfo "160000,$fallback_first,sub"
+gsetup -C "$fallback/group/super" add .gitmodules
+gsetup -C "$fallback/group/super" commit -qm submodule
+run_sextant "$fallback/group/super" --store "$fallback/store"
+if [ "$status" -ne 0 ]; then
+  cat "$tmp/stderr" >&2
+  exit 1
+fi
+commit_file "$fallback/group/foo" f two second
+fallback_second=$(gsetup -C "$fallback/group/foo" rev-parse HEAD)
+gsetup -C "$fallback/group/super" update-index --cacheinfo \
+  "160000,$fallback_second,sub"
+mkdir -p "$fallback/bin"
+real_git=$(command -v git)
+{
+  printf '#!/bin/sh\n'
+  printf 'for arg in "$@"; do\n'
+  printf '  case "$arg" in\n'
+  printf '    *":refs/heads/sextant/commits/"*) exit 0 ;;\n'
+  printf '  esac\n'
+  printf 'done\n'
+  printf 'exec "%s" "$@"\n' "$real_git"
+} >"$fallback/bin/git"
+chmod +x "$fallback/bin/git"
+set +e
+(
+  cd "$fallback/group/super"
+  PATH="$fallback/bin:$PATH" GIT_CONFIG_GLOBAL=$run_config \
+    GIT_CONFIG_NOSYSTEM=1 HOME="$tmp/home" \
+    "$binary" submodules --store "$fallback/store"
+) >"$tmp/stdout" 2>"$tmp/stderr"
+fallback_status=$?
+set -e
+if [ "$fallback_status" -ne 0 ]; then
+  cat "$tmp/stderr" >&2
+  exit 1
+fi
+[ "$(grun -C "$fallback/group/super/sub" rev-parse HEAD)" = "$fallback_second" ]
+
+# A non-directory path at the cache key is rejected.
+notdir="$tmp/cache-not-directory"
+new_repo "$notdir/group/foo"
+commit_file "$notdir/group/foo" f one first
+notdir_source=$(CDPATH= cd -- "$notdir/group/foo" && pwd -P)
+notdir_sha=$(gsetup -C "$notdir/group/foo" rev-parse HEAD)
+new_repo "$notdir/group/super"
+commit_file "$notdir/group/super" README.md top super
+write_file "$notdir/group/super/.gitmodules" "[submodule \"sub\"]
+	path = sub
+	url = $notdir_source"
+gsetup -C "$notdir/group/super" update-index --add \
+  --cacheinfo "160000,$notdir_sha,sub"
+gsetup -C "$notdir/group/super" add .gitmodules
+gsetup -C "$notdir/group/super" commit -qm submodule
+notdir_store="$notdir/store"
+mkdir -p "$notdir_store"
+notdir_key=$(printf '%s' "$notdir_source" | sha256sum | cut -d' ' -f1)
+: >"$notdir_store/$notdir_key.git"
+run_sextant "$notdir/group/super" --store "$notdir_store"
+[ "$status" -eq 1 ]
+[ ! -s "$tmp/stdout" ]
+grep -q '^sextant: cache path is not a directory: ' "$tmp/stderr"
+[ ! -e "$notdir/group/super/sub" ]
 
 # Relative URLs resolve against the current branch's remote, not always origin.
 branch_remote="$tmp/branch-remote"

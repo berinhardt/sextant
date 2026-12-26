@@ -16,6 +16,7 @@ The implementation lives in `src/sextant.cpp` and builds to
 - doctest (`doctest-dev`) for the C++ test suite
 - `git` available on `PATH`
 - `sha256sum` (coreutils) for the submodule cache integration test
+- `gcovr` and GCC `gcov` for the coverage gate
 
 ## Build and usage
 
@@ -144,8 +145,18 @@ sh scripts/test.sh
 
 `sh scripts/test.sh` builds `sextant`, runs the doctest suite in
 `test/sextant-doctest.cpp`, runs every golden input → output case against
-`sextant plan`, checks the golden runner CLI, and runs the CLI and submodule
-cache integration tests.
+`sextant plan`, checks the golden runner CLI, runs the CLI and submodule cache
+integration tests, and then runs the coverage gate.
+
+`sh scripts/test-cpp-coverage.sh` builds coverage-instrumented `sextant` and
+doctest binaries, runs the doctest, golden, CLI, and submodule integration
+suites against them, and enforces 100% line, branch, and function coverage for
+`src/sextant.cpp` via `gcovr`. Compiler-generated throw and non-code branches
+and untestable OS-failure paths are excluded. It can be run on its own:
+
+```sh
+sh scripts/test-cpp-coverage.sh
+```
 
 `sh scripts/test-cpp.sh` builds and runs only the doctest suite.
 

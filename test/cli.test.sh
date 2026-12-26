@@ -2,7 +2,7 @@
 set -eu
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-binary="$root/build/sextant"
+binary=${SEXTANT_BIN:-"$root/build/sextant"}
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/sextant-cli-test-XXXXXX")
 cleanup() {
   rm -rf "$tmp"

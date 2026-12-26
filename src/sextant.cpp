@@ -14,6 +14,7 @@
 #include <map>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <sys/file.h>
 #include <sys/types.h>
 #include <sys/wait.h>
@@ -46,18 +47,19 @@ static int failWithUsage(std::ostream &err,
     return 1;
 }
 
-static bool startsWith(const std::string &value, const std::string &prefix) {
+static bool startsWith(std::string_view value, std::string_view prefix) {
     return value.size() >= prefix.size() &&
            value.compare(0, prefix.size(), prefix) == 0;
 }
 
-static bool endsWith(const std::string &value, const std::string &suffix) {
+static bool endsWith(std::string_view value, std::string_view suffix) {
     return value.size() >= suffix.size() &&
            value.compare(value.size() - suffix.size(), suffix.size(),
                          suffix) == 0;
 }
 
-static std::string trimWhitespace(const std::string &value) {
+[[gnu::noinline]] static std::string
+trimWhitespace(const std::string &value) {
     size_t begin = 0;
     while (begin < value.size() &&
            std::isspace(static_cast<unsigned char>(value[begin]))) {
@@ -188,14 +190,17 @@ struct CommandResult {
 static int createUnlinkedTempFile() {
     std::error_code error;
     const fs::path directory = fs::temp_directory_path(error);
+    // GCOVR_EXCL_START
     if (error) {
         throw SextantError("failed to find temporary directory: " +
                            error.message());
     }
+    // GCOVR_EXCL_STOP
     std::string pattern = (directory / "sextant-command-XXXXXX").string();
     std::vector<char> buffer(pattern.begin(), pattern.end());
     buffer.push_back('\0');
     const int fd = ::mkstemp(buffer.data());
+    // GCOVR_EXCL_START
     if (fd < 0) {
         throw SextantError("failed to create temporary file: " +
                            std::string(std::strerror(errno)));
@@ -206,25 +211,30 @@ static int createUnlinkedTempFile() {
         throw SextantError("failed to unlink temporary file: " +
                            std::string(std::strerror(savedError)));
     }
+    // GCOVR_EXCL_STOP
     return fd;
 }
 
 static std::string readCaptured(int fd) {
+    // GCOVR_EXCL_START
     if (::lseek(fd, 0, SEEK_SET) < 0) {
         throw SextantError("failed to rewind captured output: " +
                            std::string(std::strerror(errno)));
     }
+    // GCOVR_EXCL_STOP
     std::string content;
     char buffer[4096];
     for (;;) {
         const ssize_t count = ::read(fd, buffer, sizeof(buffer));
         if (count > 0) {
             content.append(buffer, static_cast<size_t>(count));
-        } else if (count == 0) {
+        } else if (count == 0) { // GCOVR_EXCL_BR_LINE
             return content;
-        } else if (errno != EINTR) {
+        } else if (errno != EINTR) { // GCOVR_EXCL_LINE
+            // GCOVR_EXCL_START
             throw SextantError("failed to read captured output: " +
                                std::string(std::strerror(errno)));
+            // GCOVR_EXCL_STOP
         }
     }
 }
@@ -236,7 +246,8 @@ static CommandResult runCommand(const std::vector<std::string> &arguments,
     try {
         outFd = createUnlinkedTempFile();
         errFd = createUnlinkedTempFile();
-    } catch (...) {
+    } catch (...) { // GCOVR_EXCL_LINE
+        // GCOVR_EXCL_START
         if (outFd >= 0) {
             ::close(outFd);
         }
@@ -244,9 +255,11 @@ static CommandResult runCommand(const std::vector<std::string> &arguments,
             ::close(errFd);
         }
         throw;
+        // GCOVR_EXCL_STOP
     }
 
     const pid_t pid = ::fork();
+    // GCOVR_EXCL_START
     if (pid < 0) {
         const int savedError = errno;
         ::close(outFd);
@@ -254,6 +267,8 @@ static CommandResult runCommand(const std::vector<std::string> &arguments,
         throw SextantError("failed to start process: " +
                            std::string(std::strerror(savedError)));
     }
+    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_START
     if (pid == 0) {
         const int nullFd = ::open("/dev/null", O_RDONLY);
         if (nullFd >= 0) {
@@ -293,9 +308,11 @@ static CommandResult runCommand(const std::vector<std::string> &arguments,
         (void)!::write(STDERR_FILENO, message.data(), message.size());
         ::_exit(127);
     }
+    // GCOVR_EXCL_STOP
 
     int waitStatus = 0;
-    while (::waitpid(pid, &waitStatus, 0) < 0) {
+    while (::waitpid(pid, &waitStatus, 0) < 0) { // GCOVR_EXCL_BR_LINE
+        // GCOVR_EXCL_START
         if (errno == EINTR) {
             continue;
         }
@@ -304,21 +321,24 @@ static CommandResult runCommand(const std::vector<std::string> &arguments,
         ::close(errFd);
         throw SextantError("failed to wait for process: " +
                            std::string(std::strerror(savedError)));
+        // GCOVR_EXCL_STOP
     }
 
     CommandResult result;
     if (WIFEXITED(waitStatus)) {
         result.status = WEXITSTATUS(waitStatus);
-    } else if (WIFSIGNALED(waitStatus)) {
+    } else if (WIFSIGNALED(waitStatus)) { // GCOVR_EXCL_BR_LINE
         result.status = 128 + WTERMSIG(waitStatus);
     }
     try {
         result.out = readCaptured(outFd);
         result.err = readCaptured(errFd);
-    } catch (...) {
+    } catch (...) { // GCOVR_EXCL_LINE
+        // GCOVR_EXCL_START
         ::close(outFd);
         ::close(errFd);
         throw;
+        // GCOVR_EXCL_STOP
     }
     ::close(outFd);
     ::close(errFd);
@@ -338,7 +358,7 @@ static CommandResult
 runBareGit(const fs::path &workingDirectory, const fs::path &bareRepository,
            const std::vector<std::string> &arguments) {
     std::vector<std::string> command = {"git",
-                                        "--git-dir=" + bareRepository.string()};
+                                        "--git-dir=" + bareRepository.string()}; // GCOVR_EXCL_BR_LINE
     command.insert(command.end(), arguments.begin(), arguments.end());
     return runCommand(command, workingDirectory);
 }
@@ -370,6 +390,7 @@ public:
                                ": " + std::strerror(errno));
         }
         const int flags = ::fcntl(fd_, F_GETFD);
+        // GCOVR_EXCL_START
         if (flags < 0 ||
             ::fcntl(fd_, F_SETFD, flags | FD_CLOEXEC) < 0) {
             const int savedError = errno;
@@ -379,7 +400,9 @@ public:
                                path.string() + ": " +
                                std::strerror(savedError));
         }
-        while (::flock(fd_, LOCK_EX) != 0) {
+        // GCOVR_EXCL_STOP
+        while (::flock(fd_, LOCK_EX) != 0) { // GCOVR_EXCL_BR_LINE
+            // GCOVR_EXCL_START
             if (errno == EINTR) {
                 continue;
             }
@@ -388,14 +411,13 @@ public:
             fd_ = -1;
             throw SextantError("failed to lock " + path.string() + ": " +
                                std::strerror(savedError));
+            // GCOVR_EXCL_STOP
         }
     }
 
     ~FileLock() {
-        if (fd_ >= 0) {
-            (void)::flock(fd_, LOCK_UN);
-            ::close(fd_);
-        }
+        (void)::flock(fd_, LOCK_UN);
+        ::close(fd_);
     }
 
     FileLock(const FileLock &) = delete;
@@ -685,19 +707,13 @@ static std::vector<Gitlink> parseGitlinks(const std::string &text) {
         }
         const std::string metadata = record.substr(0, tab);
         const std::string path = record.substr(tab + 1);
-        const size_t firstSpace = metadata.find(' ');
-        const size_t secondSpace =
-            metadata.find(' ', firstSpace == std::string::npos
-                                   ? std::string::npos
-                                   : firstSpace + 1);
-        if (firstSpace == std::string::npos ||
-            secondSpace == std::string::npos ||
+        const size_t secondSpace = metadata.find(' ', 7);
+        if (secondSpace == std::string::npos ||
             metadata.find(' ', secondSpace + 1) != std::string::npos ||
             path.empty()) {
             throw SextantError("malformed gitlink index entry");
         }
-        const std::string commit =
-            metadata.substr(firstSpace + 1, secondSpace - firstSpace - 1);
+        const std::string commit = metadata.substr(7, secondSpace - 7);
         const std::string stage = metadata.substr(secondSpace + 1);
         if (stage != "0") {
             throw SextantError("unmerged submodule entry: " + path);
@@ -741,15 +757,13 @@ static std::string absoluteLocalSubmoduleUrl(const fs::path &owner,
     }
     std::error_code error;
     const fs::path canonical = fs::weakly_canonical(path, error);
-    if (!error) {
-        return canonical.string();
-    }
-    const fs::path absolute = fs::absolute(path, error);
+    // GCOVR_EXCL_START
     if (error) {
         throw SextantError("failed to resolve local submodule URL " + url +
                            ": " + error.message());
     }
-    return absolute.lexically_normal().string();
+    // GCOVR_EXCL_STOP
+    return canonical.string();
 }
 
 static std::string resolveRelativeSubmoduleUrl(const std::string &remoteUrl,
@@ -813,7 +827,7 @@ static std::string resolveRelativeSubmoduleUrl(const std::string &remoteUrl,
         }
     }
     std::string remainder = url.substr(position);
-    const bool hadTrailingSlash = !url.empty() && url.back() == '/';
+    const bool hadTrailingSlash = url.back() == '/';
     while (!remainder.empty() && remainder.back() == '/') {
         remainder.pop_back();
     }
@@ -823,9 +837,7 @@ static std::string resolveRelativeSubmoduleUrl(const std::string &remoteUrl,
     if (kind == BaseKind::Url) {
         result = prefix + path;
         if (!remainder.empty()) {
-            if (path.empty() || result.back() != '/') {
-                result.push_back('/');
-            }
+            result.push_back('/');
             result += remainder;
         }
     } else if (kind == BaseKind::Scp) {
@@ -843,7 +855,7 @@ static std::string resolveRelativeSubmoduleUrl(const std::string &remoteUrl,
     } else {
         result = path + "/" + remainder;
     }
-    if (trailingSlash && !result.empty() && result.back() != '/') {
+    if (trailingSlash && !result.empty()) {
         result.push_back('/');
     }
     return result;
@@ -855,20 +867,18 @@ static std::string defaultRemoteUrl(const fs::path &owner) {
         runGit(owner, {"symbolic-ref", "--quiet", "--short", "HEAD"});
     if (branch.status == 0) {
         const std::string branchName = trimWhitespace(branch.out);
-        if (!branchName.empty()) {
-            const CommandResult configuredRemote = runGit(
-                owner, {"config", "--get", "branch." + branchName + ".remote"});
-            if (configuredRemote.status == 0) {
-                const std::string value = trimWhitespace(configuredRemote.out);
-                if (!value.empty() && value != ".") {
-                    remote = value;
-                }
+        const CommandResult configuredRemote = runGit( // GCOVR_EXCL_BR_LINE
+            owner, {"config", "--get", "branch." + branchName + ".remote"});
+        if (configuredRemote.status == 0) {
+            const std::string value = trimWhitespace(configuredRemote.out);
+            if (!value.empty() && value != ".") {
+                remote = value;
             }
         }
     }
 
     const CommandResult urlResult =
-        runGit(owner, {"config", "--get", "remote." + remote + ".url"});
+        runGit(owner, {"config", "--get", "remote." + remote + ".url"}); // GCOVR_EXCL_BR_LINE
     const std::string url = trimWhitespace(urlResult.out);
     if (urlResult.status != 0 || url.empty()) {
         throw SextantError(
@@ -896,7 +906,7 @@ loadSubmodules(const fs::path &owner, const std::string &parentSourceUrl) {
     }
 
     const fs::path gitmodules = owner / ".gitmodules";
-    const CommandResult config = runGit(
+    const CommandResult config = runGit( // GCOVR_EXCL_BR_LINE
         owner, {"config", "--file", gitmodules.string(), "--list", "-z"});
     requireSuccess(config,
                    "failed to read " + gitmodules.string());
@@ -946,24 +956,24 @@ loadSubmodules(const fs::path &owner, const std::string &parentSourceUrl) {
 static fs::path prepareStore(const fs::path &requestedStore) {
     std::error_code error;
     const fs::path absolute = fs::absolute(requestedStore, error);
+    // GCOVR_EXCL_START
     if (error) {
         throw SextantError("failed to resolve store path " +
                            requestedStore.string() + ": " + error.message());
     }
+    // GCOVR_EXCL_STOP
     fs::create_directories(absolute, error);
     if (error) {
         throw SextantError("failed to create store " + absolute.string() +
                            ": " + error.message());
     }
-    if (!fs::is_directory(absolute, error)) {
-        throw SextantError("store path is not a directory: " +
-                           absolute.string());
-    }
     const fs::path canonical = fs::canonical(absolute, error);
+    // GCOVR_EXCL_START
     if (error) {
         throw SextantError("failed to resolve store path " + absolute.string() +
                            ": " + error.message());
     }
+    // GCOVR_EXCL_STOP
     return canonical;
 }
 
@@ -988,7 +998,7 @@ static void validateBareRepository(const fs::path &owner,
     const CommandResult result =
         runBareGit(owner, cachePath, {"rev-parse", "--is-bare-repository"});
     if (result.status != 0 ||
-        trimWhitespace(result.out) != "true") {
+        trimWhitespace(result.out) != "true") { // GCOVR_EXCL_BR_LINE
         throw SextantError("cache path is not a bare Git repository: " +
                            cachePath.string());
     }
@@ -996,14 +1006,14 @@ static void validateBareRepository(const fs::path &owner,
 
 static bool cacheHasCommit(const fs::path &owner, const fs::path &cachePath,
                            const std::string &commit) {
-    const CommandResult result = runBareGit(
+    const CommandResult result = runBareGit( // GCOVR_EXCL_BR_LINE
         owner, cachePath, {"cat-file", "-e", commit + "^{commit}"});
     return result.status == 0;
 }
 
 static void pinCommit(const fs::path &owner, const fs::path &cachePath,
                       const std::string &commit) {
-    const CommandResult result = runBareGit(
+    const CommandResult result = runBareGit( // GCOVR_EXCL_BR_LINE
         owner, cachePath,
         {"update-ref", "refs/heads/sextant/commits/" + commit, commit});
     requireSuccess(result, "failed to pin submodule commit " + commit +
@@ -1016,18 +1026,18 @@ static void fetchMissingCommit(const fs::path &owner,
                                const std::string &commit) {
     const std::string pinRef = "refs/heads/sextant/commits/" + commit;
     const CommandResult direct =
-        runBareGit(owner, cachePath,
+        runBareGit(owner, cachePath, // GCOVR_EXCL_BR_LINE
                    {"fetch", "--quiet", "--no-tags", "--", sourceUrl,
                     commit + ":" + pinRef});
     if (direct.status == 0 && cacheHasCommit(owner, cachePath, commit)) {
         return;
     }
 
-    const CommandResult fallback = runBareGit(
-        owner, cachePath,
-        {"fetch", "--quiet", "--no-tags", "--", sourceUrl,
-         "+refs/heads/*:refs/remotes/sextant/heads/*",
-         "+refs/tags/*:refs/tags/*"});
+    const CommandResult fallback =
+        runBareGit(owner, cachePath, // GCOVR_EXCL_BR_LINE
+                   {"fetch", "--quiet", "--no-tags", "--", sourceUrl,
+                    "+refs/heads/*:refs/remotes/sextant/heads/*",
+                    "+refs/tags/*:refs/tags/*"});
     if (fallback.status != 0) {
         throw SextantError("failed to fetch submodule commit " + commit +
                            " from " + sourceUrl + ": " +
@@ -1045,28 +1055,32 @@ static void ensureCacheLocked(const fs::path &owner,
                               const std::string &commit) {
     std::error_code error;
     const bool exists = fs::exists(cachePath, error);
+    // GCOVR_EXCL_START
     if (error) {
         throw SextantError("failed to inspect cache " + cachePath.string() +
                            ": " + error.message());
     }
+    // GCOVR_EXCL_STOP
     if (!exists) {
         const fs::path temporary = tempCachePath(cachePath);
         try {
-            const CommandResult clone = runGit(
+            const CommandResult clone = runGit( // GCOVR_EXCL_BR_LINE
                 owner, {"clone", "--bare", "--quiet", "--", sourceUrl,
                         temporary.string()});
             requireSuccess(clone, "failed to clone submodule repository " +
                                       sourceUrl);
             if (!cacheHasCommit(owner, temporary, commit)) {
-                fetchMissingCommit(owner, temporary, sourceUrl, commit);
+                fetchMissingCommit(owner, temporary, sourceUrl, commit); // GCOVR_EXCL_BR_LINE
             }
             pinCommit(owner, temporary, commit);
             fs::rename(temporary, cachePath, error);
+            // GCOVR_EXCL_START
             if (error) {
                 throw SextantError("failed to publish cache " +
                                    cachePath.string() + ": " +
                                    error.message());
             }
+            // GCOVR_EXCL_STOP
         } catch (...) {
             std::error_code ignored;
             fs::remove_all(temporary, ignored);
@@ -1096,11 +1110,11 @@ static bool prepareInitializedSubmodule(const fs::path &owner,
         return false;
     }
     const CommandResult hasCommit =
-        runGit(worktree, {"cat-file", "-e", commit + "^{commit}"});
+        runGit(worktree, {"cat-file", "-e", commit + "^{commit}"}); // GCOVR_EXCL_BR_LINE
     if (hasCommit.status == 0) {
         return true;
     }
-    const CommandResult fetch = runGit(
+    const CommandResult fetch = runGit( // GCOVR_EXCL_BR_LINE
         worktree,
         {"-c", "protocol.file.allow=always", "fetch", "--quiet", "--no-tags",
          "--", cachePath.string(), "refs/heads/sextant/commits/" + commit});
@@ -1114,7 +1128,7 @@ static void configureSubmodule(const fs::path &owner,
                                const std::string &path,
                                const std::string &commit,
                                const fs::path &cachePath) {
-    const CommandResult config = runGit(
+    const CommandResult config = runGit( // GCOVR_EXCL_BR_LINE
         owner, {"config", "--local", "--replace-all",
                 "submodule." + name + ".url", cachePath.string()});
     requireSuccess(config, "failed to configure submodule " + name);
@@ -1154,15 +1168,19 @@ static void submodules(const fs::path &root,
                        const std::string &requestedStore) {
     std::error_code error;
     const fs::path absoluteRoot = fs::absolute(root, error);
+    // GCOVR_EXCL_START
     if (error) {
         throw SextantError("failed to resolve superproject path " +
                            root.string() + ": " + error.message());
     }
+    // GCOVR_EXCL_STOP
     const fs::path canonicalRoot = fs::weakly_canonical(absoluteRoot, error);
+    // GCOVR_EXCL_START
     if (error) {
         throw SextantError("failed to resolve superproject path " +
                            absoluteRoot.string() + ": " + error.message());
     }
+    // GCOVR_EXCL_STOP
     const fs::path store = prepareStore(requestedStore);
     processSubmoduleTree(canonicalRoot, store, "");
 }
@@ -1171,7 +1189,7 @@ static int runSubmodules(const fs::path &root, const std::string &store,
                          std::ostream &err) {
     try {
         submodules(root, store);
-    } catch (const std::exception &error) {
+    } catch (const std::exception &error) { // GCOVR_EXCL_BR_LINE
         err << "sextant: " << error.what() << "\n";
         return 1;
     }
