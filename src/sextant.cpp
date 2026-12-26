@@ -237,7 +237,7 @@ static std::string readCaptured(int fd) {
             // GCOVR_EXCL_STOP
         }
     }
-}
+} // GCOVR_EXCL_LINE
 
 static CommandResult runCommand(const std::vector<std::string> &arguments,
                                  const fs::path &workingDirectory) {
@@ -256,7 +256,7 @@ static CommandResult runCommand(const std::vector<std::string> &arguments,
         }
         throw;
         // GCOVR_EXCL_STOP
-    }
+    } // GCOVR_EXCL_LINE
 
     const pid_t pid = ::fork();
     // GCOVR_EXCL_START
@@ -339,11 +339,11 @@ static CommandResult runCommand(const std::vector<std::string> &arguments,
         ::close(errFd);
         throw;
         // GCOVR_EXCL_STOP
-    }
+    } // GCOVR_EXCL_LINE
     ::close(outFd);
     ::close(errFd);
     return result;
-}
+} // GCOVR_EXCL_LINE
 
 static CommandResult runGit(const fs::path &workingDirectory,
                             const std::vector<std::string> &arguments) {
@@ -372,7 +372,7 @@ static std::string commandDetail(const CommandResult &result) {
         detail = "exit code " + std::to_string(result.status);
     }
     return detail;
-}
+} // GCOVR_EXCL_LINE
 
 static void requireSuccess(const CommandResult &result,
                            const std::string &context) {
@@ -654,7 +654,7 @@ static std::vector<std::string> splitNullSeparated(const std::string &text) {
         start = end + 1;
     }
     return records;
-}
+} // GCOVR_EXCL_LINE
 
 struct SubmoduleConfig {
     std::string path;
