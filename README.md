@@ -1,17 +1,18 @@
 # sextant
 
-Zero-dependency C++ change router for the HomeLab CI `detect` job. Its
+Zero-dependency C++ CI helper for the HomeLab CI `detect` job. Its
 `sextant plan` command discovers subprojects, determines the maximum CI tier
 from the triggering event, routes changed paths piped on stdin for pull
 requests, and writes the `matrix`, `level`, and `has_work` step outputs to
-`GITHUB_OUTPUT`.
+`GITHUB_OUTPUT`. Its `sextant submodules` command initializes submodules
+recursively from a shared bare-repository cache.
 
 The implementation lives in `src/sextant.cpp` and builds to
 `build/sextant`.
 
 ## Requirements
 
-- C++20 compiler
+- C++20 compiler on a POSIX system (uses `fork` and `flock`)
 - doctest (`doctest-dev`) for the C++ test suite
 - `git` available on `PATH`
 
@@ -55,9 +56,40 @@ has_work=true
 maximum tier to run, and `has_work` is `false` only when routing selects no
 subprojects (for example a lib-only diff).
 
-`plan` is currently the only command. Running `sextant` with no command, an
-unknown command, or extra arguments after `plan` prints usage to stderr and
-exits nonzero. `sextant --help` prints usage to stdout and exits zero.
+Running `sextant` with no command, an unknown command, or invalid arguments
+prints usage to stderr and exits nonzero. `sextant --help` prints usage to
+stdout and exits zero.
+
+### Submodule cache
+
+```sh
+build/sextant submodules [--store <dir>]
+```
+
+`--store` defaults to `/git-cache`. The command initializes every submodule
+recorded in the superproject index, then processes nested submodules
+recursively. It is silent on success and exits nonzero on failure.
+
+For each submodule it:
+
+- resolves the source URL from `.gitmodules`; relative URLs are resolved
+  against the default remote of the owning superproject, or against the
+  original parent source URL for nested submodules.
+- keys the cache by the SHA-256 of that resolved URL and uses
+  `<store>/<sha256>.git` as a bare repository, with a sibling
+  `<store>/<sha256>.lock` file. An exclusive `flock` on that file covers the
+  cache check, clone or fetch, and submodule initialization.
+- reuses the cache without network access when it already contains the
+  recorded gitlink commit. Otherwise it clones or fetches from the source URL.
+  New caches are built in a temporary directory and renamed into place.
+- pins every requested commit at
+  `refs/heads/sextant/commits/<sha>` inside the bare cache so cache GC retains
+  it.
+- sets the owning superproject's local `submodule.<name>.url` to the absolute
+  cache path and runs `git submodule update --init` for that path. The
+  submodule's own remote configuration is not rewritten directly.
+
+The cache is not evicted or pruned by `sextant`.
 
 ## Behaviour
 
@@ -109,8 +141,8 @@ sh scripts/test.sh
 
 `sh scripts/test.sh` builds `sextant`, runs the doctest suite in
 `test/sextant-doctest.cpp`, runs every golden input → output case against
-`sextant plan`, checks the golden runner CLI, and checks the `sextant` command
-grammar.
+`sextant plan`, checks the golden runner CLI, and runs the CLI and submodule
+cache integration tests.
 
 `sh scripts/test-cpp.sh` builds and runs only the doctest suite.
 

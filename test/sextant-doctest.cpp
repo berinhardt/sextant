@@ -75,6 +75,68 @@ TEST_CASE("jsonQuote escapes JSON control and special characters") {
     CHECK(jsonQuote(std::string(1, '\x01')) == "\"\\u0001\"");
 }
 
+TEST_CASE("Sha256 produces stable cache keys") {
+    CHECK(Sha256::hex("") ==
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+    CHECK(Sha256::hex("abc") ==
+          "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+}
+
+TEST_CASE("resolveRelativeSubmoduleUrl matches Git URL resolution") {
+    CHECK(resolveRelativeSubmoduleUrl("https://example.com/org/super.git",
+                                      "./foo") ==
+          "https://example.com/org/super.git/foo");
+    CHECK(resolveRelativeSubmoduleUrl("https://example.com/org/super.git",
+                                      "../foo") ==
+          "https://example.com/org/foo");
+    CHECK(resolveRelativeSubmoduleUrl("https://example.com/org/super.git",
+                                      "../../foo") ==
+          "https://example.com/foo");
+    CHECK(resolveRelativeSubmoduleUrl("https://example.com/org/super/",
+                                      "../foo") ==
+          "https://example.com/org/foo");
+    CHECK(resolveRelativeSubmoduleUrl("ssh://git@example.com/org/super.git",
+                                      "./foo") ==
+          "ssh://git@example.com/org/super.git/foo");
+    CHECK(resolveRelativeSubmoduleUrl("git@example.com:org/super.git",
+                                      "../foo") == "git@example.com:org/foo");
+    CHECK(resolveRelativeSubmoduleUrl("git@example.com:org/super.git",
+                                      "../../foo") == "git@example.com:foo");
+    CHECK(resolveRelativeSubmoduleUrl("/tmp/group/super-origin.git",
+                                      "../foo") == "/tmp/group/foo");
+    CHECK(resolveRelativeSubmoduleUrl("/tmp/group/super-origin.git",
+                                      "../../foo") == "/tmp/foo");
+    CHECK(resolveRelativeSubmoduleUrl("https://example.com/org/super.git",
+                                      "foo") == "foo");
+    CHECK(resolveRelativeSubmoduleUrl(
+              "https://example.com/org/super.git",
+              "https://other.example/foo.git") ==
+          "https://other.example/foo.git");
+}
+
+TEST_CASE("submodule config and gitlink parsers read Git output") {
+    const std::string configText =
+        std::string("submodule.libs/foo.path\nlibs/foo") + '\0' +
+        "submodule.libs/foo.url\n../foo" + '\0';
+    const auto configs = parseSubmoduleConfig(configText);
+    REQUIRE(configs.size() == 1);
+    CHECK(configs.at("libs/foo").path == "libs/foo");
+    CHECK(configs.at("libs/foo").url == "../foo");
+
+    const std::string sha(40, 'a');
+    const std::string indexText =
+        std::string("100644 ") + std::string(40, 'b') + " 0\tREADME.md" +
+        '\0' + "160000 " + sha + " 0\tlibs/foo" + '\0';
+    const auto links = parseGitlinks(indexText);
+    REQUIRE(links.size() == 1);
+    CHECK(links[0].path == "libs/foo");
+    CHECK(links[0].commit == sha);
+
+    CHECK_THROWS_WITH_AS(
+        parseGitlinks(std::string("160000 ") + sha + " 1\tlibs/foo"),
+        "unmerged submodule entry: libs/foo", SextantError);
+}
+
 TEST_CASE("envValue reads set variables and returns empty when unset") {
     ::setenv("SEXTANT_TEST_ENV", "value", 1);
     CHECK(envValue("SEXTANT_TEST_ENV") == "value");
@@ -346,7 +408,8 @@ TEST_CASE("runCli dispatches plan and validates commands") {
         "Usage: sextant <command>\n"
         "\n"
         "Commands:\n"
-        "  plan    Determine CI tier and selected subprojects\n";
+        "  plan         Determine CI tier and selected subprojects\n"
+        "  submodules   Cache and initialize submodules\n";
 
     CHECK(runCli({"plan"}, dir.path(), env, input, out, err) == 0);
     CHECK(out.str() ==
@@ -373,4 +436,20 @@ TEST_CASE("runCli dispatches plan and validates commands") {
     CHECK(out.str().empty());
     CHECK(err.str() == "sextant: unexpected argument for plan: extra\n" +
                            usage);
+
+    err.str("");
+    CHECK(runCli({"submodules", "--store"}, dir.path(), env, input, out, err) ==
+          1);
+    CHECK(err.str() == "sextant: --store requires a path\n" + usage);
+
+    err.str("");
+    CHECK(runCli({"submodules", "--store", "a", "--store", "b"}, dir.path(),
+                 env, input, out, err) == 1);
+    CHECK(err.str() == "sextant: --store specified more than once\n" + usage);
+
+    err.str("");
+    CHECK(runCli({"submodules", "--bogus"}, dir.path(), env, input, out,
+                 err) == 1);
+    CHECK(err.str() ==
+          "sextant: unexpected argument for submodules: --bogus\n" + usage);
 }

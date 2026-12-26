@@ -23,7 +23,8 @@ printf '%s\n' \
   'Usage: sextant <command>' \
   '' \
   'Commands:' \
-  '  plan    Determine CI tier and selected subprojects' >"$usage"
+  '  plan         Determine CI tier and selected subprojects' \
+  '  submodules   Cache and initialize submodules' >"$usage"
 
 run_cli() {
   rm -f "$output"
@@ -78,6 +79,26 @@ run_cli plan extra
 [ ! -s "$stdout" ]
 {
   printf '%s\n' 'sextant: unexpected argument for plan: extra'
+  cat "$usage"
+} >"$expected"
+cmp -s "$stderr" "$expected"
+[ ! -e "$output" ]
+
+run_cli submodules --store
+[ "$status" -eq 1 ]
+[ ! -s "$stdout" ]
+{
+  printf '%s\n' 'sextant: --store requires a path'
+  cat "$usage"
+} >"$expected"
+cmp -s "$stderr" "$expected"
+[ ! -e "$output" ]
+
+run_cli submodules --store=
+[ "$status" -eq 1 ]
+[ ! -s "$stdout" ]
+{
+  printf '%s\n' 'sextant: --store requires a non-empty path'
   cat "$usage"
 } >"$expected"
 cmp -s "$stderr" "$expected"
