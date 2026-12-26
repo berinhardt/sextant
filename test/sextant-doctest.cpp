@@ -207,7 +207,7 @@ TEST_CASE("routePullRequest fails when no projects exist for a warning") {
         SextantError);
 }
 
-TEST_CASE("detect routes non-PR events and writes outputs") {
+TEST_CASE("plan routes non-PR events and writes outputs") {
     TempDir dir;
     makeProject(dir.path(), "Catalyst");
     const fs::path output = dir.path() / "github-output";
@@ -217,7 +217,7 @@ TEST_CASE("detect routes non-PR events and writes outputs") {
     std::ostringstream err;
     const EnvLookup env =
         envFrom({{"EVENT_NAME", "release"}, {"GITHUB_OUTPUT", output.string()}});
-    detect({dir.path(), env, input, out, err});
+    plan({dir.path(), env, input, out, err});
     CHECK(out.str() ==
           "sextant: event=release level=5 matrix=[\"Catalyst\"]\n");
     CHECK(err.str().empty());
@@ -231,7 +231,7 @@ TEST_CASE("detect routes non-PR events and writes outputs") {
           "has_work=true\n");
 }
 
-TEST_CASE("detect routes PRs from stdin, including empty selections") {
+TEST_CASE("plan routes PRs from stdin, including empty selections") {
     TempDir dir;
     makeProject(dir.path(), "Catalyst");
     makeProject(dir.path(), "sloop");
@@ -242,7 +242,7 @@ TEST_CASE("detect routes PRs from stdin, including empty selections") {
     const EnvLookup env = envFrom({{"EVENT_NAME", "pull_request"},
                                    {"PR_BASE_REF", "develop"},
                                    {"GITHUB_OUTPUT", output.string()}});
-    detect({dir.path(), env, input, out, err});
+    plan({dir.path(), env, input, out, err});
     CHECK(out.str() ==
           "sextant: event=pull_request level=3 "
           "matrix=[\"Catalyst\",\"sloop\"]\n");
@@ -259,7 +259,7 @@ TEST_CASE("detect routes PRs from stdin, including empty selections") {
         envFrom({{"EVENT_NAME", "pull_request"},
                  {"PR_BASE_REF", "develop"},
                  {"GITHUB_OUTPUT", emptyOutput.string()}});
-    detect({dir.path(), emptyEnv, libInput, emptyOut, err});
+    plan({dir.path(), emptyEnv, libInput, emptyOut, err});
     CHECK(emptyOut.str() ==
           "sextant: event=pull_request level=3 matrix=[]\n");
     std::ifstream emptyFile(emptyOutput);
@@ -269,7 +269,7 @@ TEST_CASE("detect routes PRs from stdin, including empty selections") {
     CHECK(emptyContents == "matrix=[]\nlevel=3\nhas_work=false\n");
 }
 
-TEST_CASE("detect reports configuration and output errors") {
+TEST_CASE("plan reports configuration and output errors") {
     TempDir dir;
     writeText(dir.path() / "README.md", "readme\n");
     std::istringstream input("");
@@ -280,14 +280,14 @@ TEST_CASE("detect reports configuration and output errors") {
         envFrom({{"EVENT_NAME", "release"},
                  {"GITHUB_OUTPUT", (dir.path() / "out").string()}});
     CHECK_THROWS_WITH_AS(
-        detect({dir.path(), noProjects, input, out, err}),
+        plan({dir.path(), noProjects, input, out, err}),
         "no subprojects discovered (expected ./<name>/test/tier1.sh)",
         SextantError);
 
     makeProject(dir.path(), "Catalyst");
     EnvLookup noOutput = envFrom({{"EVENT_NAME", "release"}});
     CHECK_THROWS_WITH_AS(
-        detect({dir.path(), noOutput, input, out, err}),
+        plan({dir.path(), noOutput, input, out, err}),
         "GITHUB_OUTPUT is not set", SextantError);
 
     EnvLookup outputIsDirectory =
@@ -296,11 +296,11 @@ TEST_CASE("detect reports configuration and output errors") {
     const std::string expectedOpenError =
         "failed to open GITHUB_OUTPUT: " + dir.path().string();
     CHECK_THROWS_WITH_AS(
-        detect({dir.path(), outputIsDirectory, input, out, err}),
+        plan({dir.path(), outputIsDirectory, input, out, err}),
         expectedOpenError.c_str(), SextantError);
 }
 
-TEST_CASE("runCli returns success and reports caught exceptions") {
+TEST_CASE("runPlan returns success and reports caught exceptions") {
     TempDir dir;
     makeProject(dir.path(), "Catalyst");
     const fs::path output = dir.path() / "output";
@@ -309,7 +309,7 @@ TEST_CASE("runCli returns success and reports caught exceptions") {
     std::ostringstream err;
     const EnvLookup env =
         envFrom({{"EVENT_NAME", "release"}, {"GITHUB_OUTPUT", output.string()}});
-    const int ok = runCli(dir.path(), env, input, out, err);
+    const int ok = runPlan(dir.path(), env, input, out, err);
     CHECK(ok == 0);
     CHECK(out.str() ==
           "sextant: event=release level=5 matrix=[\"Catalyst\"]\n");
@@ -319,7 +319,7 @@ TEST_CASE("runCli returns success and reports caught exceptions") {
     std::ostringstream failErr;
     const EnvLookup failEnv = envFrom({{"EVENT_NAME", "push"}});
     const int failed =
-        runCli(dir.path(), failEnv, input, failOut, failErr);
+        runPlan(dir.path(), failEnv, input, failOut, failErr);
     CHECK(failed == 1);
     CHECK(failOut.str().empty());
     CHECK(failErr.str() == "sextant: unsupported workflow event: \"push\"\n");
@@ -330,5 +330,52 @@ TEST_CASE("runCli returns success and reports caught exceptions") {
     std::ostringstream throwOut;
     std::ostringstream throwErr;
     CHECK_THROWS_AS(
-        runCli(dir.path(), throwingEnv, input, throwOut, throwErr), int);
+        runPlan(dir.path(), throwingEnv, input, throwOut, throwErr), int);
+}
+
+TEST_CASE("runCli dispatches plan and validates commands") {
+    TempDir dir;
+    makeProject(dir.path(), "Catalyst");
+    const fs::path output = dir.path() / "output";
+    const EnvLookup env =
+        envFrom({{"EVENT_NAME", "release"}, {"GITHUB_OUTPUT", output.string()}});
+    std::istringstream input("");
+    std::ostringstream out;
+    std::ostringstream err;
+    const std::string usage =
+        "Usage: sextant <command> [args...]\n"
+        "\n"
+        "Commands:\n"
+        "  plan    Determine CI tier and selected subprojects\n";
+
+    CHECK(runCli({"plan"}, dir.path(), env, input, out, err) == 0);
+    CHECK(out.str() ==
+          "sextant: event=release level=5 matrix=[\"Catalyst\"]\n");
+    CHECK(err.str().empty());
+
+    out.str("");
+    CHECK(runCli({"--help"}, dir.path(), env, input, out, err) == 0);
+    CHECK(out.str() == usage);
+    CHECK(err.str().empty());
+
+    out.str("");
+    CHECK(runCli({"-h"}, dir.path(), env, input, out, err) == 0);
+    CHECK(out.str() == usage);
+    CHECK(err.str().empty());
+
+    out.str("");
+    CHECK(runCli({}, dir.path(), env, input, out, err) == 1);
+    CHECK(out.str().empty());
+    CHECK(err.str() == usage);
+
+    err.str("");
+    CHECK(runCli({"bogus"}, dir.path(), env, input, out, err) == 1);
+    CHECK(out.str().empty());
+    CHECK(err.str() == "sextant: unknown command: bogus\n" + usage);
+
+    err.str("");
+    CHECK(runCli({"plan", "extra"}, dir.path(), env, input, out, err) == 1);
+    CHECK(out.str().empty());
+    CHECK(err.str() == "sextant: unexpected argument for plan: extra\n" +
+                           usage);
 }

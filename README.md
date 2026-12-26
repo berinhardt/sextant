@@ -1,10 +1,10 @@
 # sextant
 
-Zero-dependency C++ change router for the HomeLab CI `detect` job.
-
-It discovers subprojects, determines the maximum CI tier from the triggering
-event, routes changed paths piped on stdin for pull requests, and writes the
-`matrix`, `level`, and `has_work` step outputs to `GITHUB_OUTPUT`.
+Zero-dependency C++ change router for the HomeLab CI `detect` job. Its
+`sextant plan` command discovers subprojects, determines the maximum CI tier
+from the triggering event, routes changed paths piped on stdin for pull
+requests, and writes the `matrix`, `level`, and `has_work` step outputs to
+`GITHUB_OUTPUT`.
 
 The implementation lives in `src/sextant.cpp` and builds to
 `build/sextant`.
@@ -24,7 +24,7 @@ git diff --name-only <base>...<head> | \
 EVENT_NAME=pull_request \
 PR_BASE_REF=develop \
 GITHUB_OUTPUT=/tmp/ci-output \
-build/sextant
+build/sextant plan
 ```
 
 The job must first check out the repository with the PR head available (step 1
@@ -40,7 +40,7 @@ of the existing `detect` job), then pipe the changed paths from git:
   run: |
     sh scripts/build-cpp.sh
     git diff --name-only "${{ gitea.event.pull_request.base.sha }}...${{ gitea.event.pull_request.head.sha }}" |
-      build/sextant
+      build/sextant plan
 ```
 
 `GITHUB_OUTPUT` is required; the binary appends:
@@ -54,6 +54,11 @@ has_work=true
 `matrix` is the JSON array consumed by downstream tier loops, `level` is the
 maximum tier to run, and `has_work` is `false` only when routing selects no
 subprojects (for example a lib-only diff).
+
+`plan` is currently the only command. Running `sextant` with no command, an
+unknown command, or extra arguments after `plan` prints usage to stderr and
+exits nonzero. `sextant --help` (or `sextant -h`) prints usage to stdout and
+exits zero.
 
 ## Behaviour
 
@@ -104,8 +109,9 @@ sh scripts/test.sh
 ```
 
 `sh scripts/test.sh` builds `sextant`, runs the doctest suite in
-`test/sextant-doctest.cpp`, runs every golden input → output case against the
-binary, and checks the golden runner CLI.
+`test/sextant-doctest.cpp`, runs every golden input → output case against
+`sextant plan`, checks the golden runner CLI, and checks the `sextant` command
+grammar.
 
 `sh scripts/test-cpp.sh` builds and runs only the doctest suite.
 
@@ -125,7 +131,7 @@ working directory):
 sh scripts/build-cpp.sh
 sh scripts/golden-runner.sh [--cases <dir>] <command> [args...]
 # e.g.
-sh scripts/golden-runner.sh build/sextant
+sh scripts/golden-runner.sh build/sextant plan
 ```
 
 The runner prints one `ok`/`FAIL` line per case and exits nonzero if any case

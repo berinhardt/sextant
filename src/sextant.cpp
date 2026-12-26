@@ -19,6 +19,12 @@ public:
 
 using EnvLookup = std::function<std::string(const char *)>;
 
+static constexpr char usageText[] =
+    "Usage: sextant <command> [args...]\n"
+    "\n"
+    "Commands:\n"
+    "  plan    Determine CI tier and selected subprojects\n";
+
 static std::string jsonQuote(const std::string &value) noexcept {
     std::string result = "\"";
     for (const unsigned char ch : value) {
@@ -172,7 +178,7 @@ routePullRequest(std::istream &input, const fs::path &root,
     return targets;
 }
 
-struct DetectOptions {
+struct PlanOptions {
     const fs::path &root;
     const EnvLookup &env;
     std::istream &in;
@@ -180,7 +186,7 @@ struct DetectOptions {
     std::ostream &err;
 };
 
-static void detect(const DetectOptions &options) {
+static void plan(const PlanOptions &options) {
     const std::string event = options.env("EVENT_NAME");
     const std::string baseRef = options.env("PR_BASE_REF");
     const std::string inputLevel = options.env("INPUT_LEVEL");
@@ -221,11 +227,11 @@ static void detect(const DetectOptions &options) {
                 << " matrix=" << matrix << "\n";
 }
 
-static int runCli(const fs::path &root, const EnvLookup &env, std::istream &in,
-                  std::ostream &out, std::ostream &err) {
+static int runPlan(const fs::path &root, const EnvLookup &env,
+                   std::istream &in, std::ostream &out, std::ostream &err) {
     try {
-        DetectOptions options{root, env, in, out, err};
-        detect(options);
+        PlanOptions options{root, env, in, out, err};
+        plan(options);
     } catch (const std::exception &error) {
         err << "sextant: " << error.what() << "\n";
         return 1;
@@ -233,8 +239,40 @@ static int runCli(const fs::path &root, const EnvLookup &env, std::istream &in,
     return 0;
 }
 
+static int runCli(const std::vector<std::string> &args, const fs::path &root,
+                  const EnvLookup &env, std::istream &in, std::ostream &out,
+                  std::ostream &err) {
+    if (args.empty()) {
+        err << usageText;
+        return 1;
+    }
+
+    const std::string &command = args.front();
+    if (command == "--help" || command == "-h") {
+        out << usageText;
+        return 0;
+    }
+    if (command == "plan") {
+        if (args.size() > 1) {
+            err << "sextant: unexpected argument for plan: " << args[1]
+                << "\n"
+                << usageText;
+            return 1;
+        }
+        return runPlan(root, env, in, out, err);
+    }
+
+    err << "sextant: unknown command: " << command << "\n" << usageText;
+    return 1;
+}
+
 #ifndef SEXTANT_TESTING
-int main() {
-    return runCli(fs::current_path(), envValue, std::cin, std::cout, std::cerr);
+int main(int argc, char *argv[]) {
+    std::vector<std::string> args;
+    for (int index = 1; index < argc; ++index) {
+        args.emplace_back(argv[index]);
+    }
+    return runCli(args, fs::current_path(), envValue, std::cin, std::cout,
+                  std::cerr);
 }
 #endif
