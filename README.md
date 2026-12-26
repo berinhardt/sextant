@@ -15,6 +15,7 @@ The implementation lives in `src/sextant.cpp` and builds to
 - C++20 compiler on a POSIX system (uses `fork` and `flock`)
 - doctest (`doctest-dev`) for the C++ test suite
 - `git` available on `PATH`
+- `sha256sum` (coreutils) for the submodule cache integration test
 
 ## Build and usage
 
@@ -86,8 +87,10 @@ For each submodule it:
   `refs/heads/sextant/commits/<sha>` inside the bare cache so cache GC retains
   it.
 - sets the owning superproject's local `submodule.<name>.url` to the absolute
-  cache path and runs `git submodule update --init` for that path. The
-  submodule's own remote configuration is not rewritten directly.
+  cache path and runs `git submodule update --init` for that path. For an
+  already-initialized submodule, a missing commit is fetched from the cache
+  first and the checkout uses `--no-fetch`, so its existing remote is left
+  unchanged and is not contacted.
 
 The cache is not evicted or pruned by `sextant`.
 

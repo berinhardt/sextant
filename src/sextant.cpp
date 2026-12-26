@@ -255,13 +255,6 @@ static CommandResult runCommand(const std::vector<std::string> &arguments,
                            std::string(std::strerror(savedError)));
     }
     if (pid == 0) {
-        if (::chdir(workingDirectory.c_str()) != 0) {
-            const std::string message =
-                "sextant: failed to enter " + workingDirectory.string() +
-                ": " + std::strerror(errno) + "\n";
-            (void)!::write(STDERR_FILENO, message.data(), message.size());
-            ::_exit(127);
-        }
         const int nullFd = ::open("/dev/null", O_RDONLY);
         if (nullFd >= 0) {
             (void)::dup2(nullFd, STDIN_FILENO);
@@ -279,6 +272,13 @@ static CommandResult runCommand(const std::vector<std::string> &arguments,
         }
         ::close(outFd);
         ::close(errFd);
+        if (::chdir(workingDirectory.c_str()) != 0) {
+            const std::string message =
+                "sextant: failed to enter " + workingDirectory.string() +
+                ": " + std::strerror(errno) + "\n";
+            (void)!::write(STDERR_FILENO, message.data(), message.size());
+            ::_exit(127);
+        }
 
         std::vector<char *> argv;
         argv.reserve(arguments.size() + 1);
@@ -370,8 +370,14 @@ public:
                                ": " + std::strerror(errno));
         }
         const int flags = ::fcntl(fd_, F_GETFD);
-        if (flags >= 0) {
-            (void)::fcntl(fd_, F_SETFD, flags | FD_CLOEXEC);
+        if (flags < 0 ||
+            ::fcntl(fd_, F_SETFD, flags | FD_CLOEXEC) < 0) {
+            const int savedError = errno;
+            ::close(fd_);
+            fd_ = -1;
+            throw SextantError("failed to configure lock file " +
+                               path.string() + ": " +
+                               std::strerror(savedError));
         }
         while (::flock(fd_, LOCK_EX) != 0) {
             if (errno == EINTR) {
@@ -701,9 +707,9 @@ static std::vector<Gitlink> parseGitlinks(const std::string &text) {
     return links;
 }
 
-static void removeLastPathComponent(std::string &path) {
+static bool removeLastPathComponent(std::string &path) {
     if (path.empty()) {
-        return;
+        return false;
     }
     const size_t slash = path.rfind('/');
     if (slash == std::string::npos) {
@@ -711,6 +717,39 @@ static void removeLastPathComponent(std::string &path) {
     } else {
         path.erase(slash);
     }
+    return true;
+}
+
+static bool isLocalFilesystemUrl(const std::string &url) {
+    if (url.find("://") != std::string::npos) {
+        return false;
+    }
+    const size_t colon = url.find(':');
+    const size_t slash = url.find('/');
+    return !(colon != std::string::npos && colon > 0 &&
+             (slash == std::string::npos || colon < slash));
+}
+
+static std::string absoluteLocalSubmoduleUrl(const fs::path &owner,
+                                             const std::string &url) {
+    if (!isLocalFilesystemUrl(url)) {
+        return url;
+    }
+    fs::path path(url);
+    if (path.is_relative()) {
+        path = owner / path;
+    }
+    std::error_code error;
+    const fs::path canonical = fs::weakly_canonical(path, error);
+    if (!error) {
+        return canonical.string();
+    }
+    const fs::path absolute = fs::absolute(path, error);
+    if (error) {
+        throw SextantError("failed to resolve local submodule URL " + url +
+                           ": " + error.message());
+    }
+    return absolute.lexically_normal().string();
 }
 
 static std::string resolveRelativeSubmoduleUrl(const std::string &remoteUrl,
@@ -748,8 +787,11 @@ static std::string resolveRelativeSubmoduleUrl(const std::string &remoteUrl,
             prefix = base.substr(0, colon + 1);
             path = base.substr(colon + 1);
         } else {
-            localAbsolute = !base.empty() && base.front() == '/';
             path = base;
+            localAbsolute = !path.empty() && path.front() == '/';
+            while (startsWith(path, "./")) {
+                path.erase(0, 2);
+            }
         }
     }
     while (!path.empty() && path.back() == '/') {
@@ -759,7 +801,10 @@ static std::string resolveRelativeSubmoduleUrl(const std::string &remoteUrl,
     size_t position = 0;
     while (position < url.size()) {
         if (url.compare(position, 3, "../") == 0) {
-            removeLastPathComponent(path);
+            if (!removeLastPathComponent(path)) {
+                throw SextantError(
+                    "relative submodule URL escapes remote root: " + url);
+            }
             position += 3;
         } else if (url.compare(position, 2, "./") == 0) {
             position += 2;
@@ -767,35 +812,41 @@ static std::string resolveRelativeSubmoduleUrl(const std::string &remoteUrl,
             break;
         }
     }
-    const std::string remainder = url.substr(position);
+    std::string remainder = url.substr(position);
+    const bool hadTrailingSlash = !url.empty() && url.back() == '/';
+    while (!remainder.empty() && remainder.back() == '/') {
+        remainder.pop_back();
+    }
+    const bool trailingSlash = hadTrailingSlash && remainder.empty();
 
+    std::string result;
     if (kind == BaseKind::Url) {
-        std::string result = prefix + path;
+        result = prefix + path;
         if (!remainder.empty()) {
             if (path.empty() || result.back() != '/') {
                 result.push_back('/');
             }
             result += remainder;
         }
-        return result;
-    }
-    if (kind == BaseKind::Scp) {
-        std::string result = prefix + path;
+    } else if (kind == BaseKind::Scp) {
+        result = prefix + path;
         if (!remainder.empty()) {
             if (!path.empty()) {
                 result.push_back('/');
             }
             result += remainder;
         }
-        return result;
+    } else if (remainder.empty()) {
+        result = path;
+    } else if (path.empty()) {
+        result = (localAbsolute ? "/" : "") + remainder;
+    } else {
+        result = path + "/" + remainder;
     }
-    if (remainder.empty()) {
-        return path;
+    if (trailingSlash && !result.empty() && result.back() != '/') {
+        result.push_back('/');
     }
-    if (path.empty()) {
-        return (localAbsolute ? "/" : "") + remainder;
-    }
-    return path + "/" + remainder;
+    return result;
 }
 
 static std::string defaultRemoteUrl(const fs::path &owner) {
@@ -886,6 +937,7 @@ loadSubmodules(const fs::path &owner, const std::string &parentSourceUrl) {
                 url = resolveRelativeSubmoduleUrl(resolutionBase, url);
             }
         }
+        url = absoluteLocalSubmoduleUrl(owner, url);
         submodules.push_back({name, link.path, url, link.commit});
     }
     return submodules;
@@ -965,7 +1017,7 @@ static void fetchMissingCommit(const fs::path &owner,
     const std::string pinRef = "refs/heads/sextant/commits/" + commit;
     const CommandResult direct =
         runBareGit(owner, cachePath,
-                   {"fetch", "--quiet", "--no-tags", sourceUrl,
+                   {"fetch", "--quiet", "--no-tags", "--", sourceUrl,
                     commit + ":" + pinRef});
     if (direct.status == 0 && cacheHasCommit(owner, cachePath, commit)) {
         return;
@@ -973,7 +1025,7 @@ static void fetchMissingCommit(const fs::path &owner,
 
     const CommandResult fallback = runBareGit(
         owner, cachePath,
-        {"fetch", "--quiet", "--no-tags", sourceUrl,
+        {"fetch", "--quiet", "--no-tags", "--", sourceUrl,
          "+refs/heads/*:refs/remotes/sextant/heads/*",
          "+refs/tags/*:refs/tags/*"});
     if (fallback.status != 0) {
@@ -1001,7 +1053,7 @@ static void ensureCacheLocked(const fs::path &owner,
         const fs::path temporary = tempCachePath(cachePath);
         try {
             const CommandResult clone = runGit(
-                owner, {"clone", "--bare", "--quiet", sourceUrl,
+                owner, {"clone", "--bare", "--quiet", "--", sourceUrl,
                         temporary.string()});
             requireSuccess(clone, "failed to clone submodule repository " +
                                       sourceUrl);
@@ -1034,17 +1086,48 @@ static void ensureCacheLocked(const fs::path &owner,
     pinCommit(owner, cachePath, commit);
 }
 
+static bool prepareInitializedSubmodule(const fs::path &owner,
+                                        const std::string &path,
+                                        const std::string &commit,
+                                        const fs::path &cachePath) {
+    const fs::path worktree = owner / path;
+    std::error_code error;
+    if (!fs::exists(worktree / ".git", error)) {
+        return false;
+    }
+    const CommandResult hasCommit =
+        runGit(worktree, {"cat-file", "-e", commit + "^{commit}"});
+    if (hasCommit.status == 0) {
+        return true;
+    }
+    const CommandResult fetch = runGit(
+        worktree,
+        {"-c", "protocol.file.allow=always", "fetch", "--quiet", "--no-tags",
+         "--", cachePath.string(), "refs/heads/sextant/commits/" + commit});
+    requireSuccess(fetch, "failed to fetch submodule " + path +
+                              " from cache");
+    return true;
+}
+
 static void configureSubmodule(const fs::path &owner,
                                const std::string &name,
                                const std::string &path,
+                               const std::string &commit,
                                const fs::path &cachePath) {
     const CommandResult config = runGit(
         owner, {"config", "--local", "--replace-all",
                 "submodule." + name + ".url", cachePath.string()});
     requireSuccess(config, "failed to configure submodule " + name);
-    const CommandResult update =
-        runGit(owner, {"-c", "protocol.file.allow=always", "submodule",
-                       "update", "--init", "--", path});
+    const bool initialized =
+        prepareInitializedSubmodule(owner, path, commit, cachePath);
+    std::vector<std::string> updateArguments = {
+        "-c", "protocol.file.allow=always", "submodule", "update", "--init"};
+    if (initialized) {
+        updateArguments.push_back("--no-fetch");
+    }
+    updateArguments.push_back("--");
+    updateArguments.push_back(path);
+    const CommandResult update = runGit(owner, updateArguments);
     requireSuccess(update, "failed to initialize submodule " + path);
 }
 
@@ -1061,7 +1144,7 @@ static void processSubmoduleTree(const fs::path &owner,
             ensureCacheLocked(owner, cachePath, submodule.url,
                               submodule.commit);
             configureSubmodule(owner, submodule.name, submodule.path,
-                               cachePath);
+                               submodule.commit, cachePath);
         }
         processSubmoduleTree(owner / submodule.path, store, submodule.url);
     }
@@ -1069,8 +1152,19 @@ static void processSubmoduleTree(const fs::path &owner,
 
 static void submodules(const fs::path &root,
                        const std::string &requestedStore) {
+    std::error_code error;
+    const fs::path absoluteRoot = fs::absolute(root, error);
+    if (error) {
+        throw SextantError("failed to resolve superproject path " +
+                           root.string() + ": " + error.message());
+    }
+    const fs::path canonicalRoot = fs::weakly_canonical(absoluteRoot, error);
+    if (error) {
+        throw SextantError("failed to resolve superproject path " +
+                           absoluteRoot.string() + ": " + error.message());
+    }
     const fs::path store = prepareStore(requestedStore);
-    processSubmoduleTree(root, store, "");
+    processSubmoduleTree(canonicalRoot, store, "");
 }
 
 static int runSubmodules(const fs::path &root, const std::string &store,

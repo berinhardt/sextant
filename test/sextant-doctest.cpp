@@ -80,9 +80,15 @@ TEST_CASE("Sha256 produces stable cache keys") {
           "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
     CHECK(Sha256::hex("abc") ==
           "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    CHECK(Sha256::hex(
+              "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq") ==
+          "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1");
+    CHECK(Sha256::hex("abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnh"
+                      "ijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu") ==
+          "cf5b16a778af8380036ce59e7b0492370b249b11e8f07a51afac45037afee9d1");
 }
 
-TEST_CASE("resolveRelativeSubmoduleUrl matches Git URL resolution") {
+TEST_CASE("resolveRelativeSubmoduleUrl resolves valid URLs and rejects escapes") {
     CHECK(resolveRelativeSubmoduleUrl("https://example.com/org/super.git",
                                       "./foo") ==
           "https://example.com/org/super.git/foo");
@@ -90,11 +96,20 @@ TEST_CASE("resolveRelativeSubmoduleUrl matches Git URL resolution") {
                                       "../foo") ==
           "https://example.com/org/foo");
     CHECK(resolveRelativeSubmoduleUrl("https://example.com/org/super.git",
+                                      "../foo/") ==
+          "https://example.com/org/foo");
+    CHECK(resolveRelativeSubmoduleUrl("https://example.com/org/super.git",
                                       "../../foo") ==
           "https://example.com/foo");
     CHECK(resolveRelativeSubmoduleUrl("https://example.com/org/super/",
                                       "../foo") ==
           "https://example.com/org/foo");
+    CHECK(resolveRelativeSubmoduleUrl("https://example.com/org/super.git",
+                                      "./") ==
+          "https://example.com/org/super.git/");
+    CHECK(resolveRelativeSubmoduleUrl("https://example.com/org/super.git",
+                                      "../") ==
+          "https://example.com/org/");
     CHECK(resolveRelativeSubmoduleUrl("ssh://git@example.com/org/super.git",
                                       "./foo") ==
           "ssh://git@example.com/org/super.git/foo");
@@ -106,12 +121,43 @@ TEST_CASE("resolveRelativeSubmoduleUrl matches Git URL resolution") {
                                       "../foo") == "/tmp/group/foo");
     CHECK(resolveRelativeSubmoduleUrl("/tmp/group/super-origin.git",
                                       "../../foo") == "/tmp/foo");
+    CHECK(resolveRelativeSubmoduleUrl("./super.git", "./foo") ==
+          "super.git/foo");
     CHECK(resolveRelativeSubmoduleUrl("https://example.com/org/super.git",
                                       "foo") == "foo");
     CHECK(resolveRelativeSubmoduleUrl(
               "https://example.com/org/super.git",
               "https://other.example/foo.git") ==
           "https://other.example/foo.git");
+    CHECK_THROWS_WITH_AS(
+        resolveRelativeSubmoduleUrl("https://example.com/super.git",
+                                    "../../foo"),
+        "relative submodule URL escapes remote root: ../../foo",
+        SextantError);
+}
+
+TEST_CASE("absoluteLocalSubmoduleUrl makes local sources absolute") {
+    TempDir dir;
+    CHECK(absoluteLocalSubmoduleUrl(dir.path(), "foo") ==
+          (dir.path() / "foo").string());
+    CHECK(absoluteLocalSubmoduleUrl(dir.path(), "../foo") ==
+          (dir.path().parent_path() / "foo").string());
+    CHECK(absoluteLocalSubmoduleUrl(dir.path(), "/tmp/group/foo") ==
+          "/tmp/group/foo");
+    CHECK(absoluteLocalSubmoduleUrl(dir.path(),
+                                    "https://example.com/foo.git") ==
+          "https://example.com/foo.git");
+    CHECK(absoluteLocalSubmoduleUrl(dir.path(), "git@example.com:foo.git") ==
+          "git@example.com:foo.git");
+}
+
+TEST_CASE("runCommand reports working directory failures") {
+    TempDir dir;
+    const fs::path missing = dir.path() / "missing";
+    const CommandResult result = runCommand({"true"}, missing);
+    CHECK(result.status == 127);
+    CHECK(result.err.find("failed to enter " + missing.string()) !=
+          std::string::npos);
 }
 
 TEST_CASE("submodule config and gitlink parsers read Git output") {
@@ -135,6 +181,10 @@ TEST_CASE("submodule config and gitlink parsers read Git output") {
     CHECK_THROWS_WITH_AS(
         parseGitlinks(std::string("160000 ") + sha + " 1\tlibs/foo"),
         "unmerged submodule entry: libs/foo", SextantError);
+    CHECK_THROWS_WITH_AS(parseGitlinks(std::string("160000 ") + sha + " 0"),
+                         "malformed gitlink index entry", SextantError);
+    CHECK_THROWS_WITH_AS(parseSubmoduleConfig("submodule.sub.path"),
+                         "malformed .gitmodules output", SextantError);
 }
 
 TEST_CASE("envValue reads set variables and returns empty when unset") {

@@ -98,14 +98,11 @@ fi
 [ ! -s "$tmp/stderr" ]
 
 cache=$(grun -C "$base/group/super" config --local --get submodule.sub.url)
-[ -d "$cache" ]
-case "$cache" in
-"$store"/*.git) ;;
-*)
-  printf 'unexpected cache path: %s\n' "$cache" >&2
-  exit 1
-  ;;
-esac
+store_real=$(CDPATH= cd -- "$store" && pwd -P)
+base_real=$(CDPATH= cd -- "$base" && pwd -P)
+source_real="$base_real/group/foo"
+expected_key=$(printf '%s' "$source_real" | sha256sum | cut -d' ' -f1)
+[ "$cache" = "$store_real/$expected_key.git" ]
 [ "$(grun --git-dir="$cache" rev-parse --is-bare-repository)" = true ]
 grun --git-dir="$cache" cat-file -e "$foo_sha^{commit}"
 pin=$(grun --git-dir="$cache" rev-parse --verify \
@@ -113,6 +110,14 @@ pin=$(grun --git-dir="$cache" rev-parse --verify \
 [ "$pin" = "$foo_sha" ]
 [ "$(grun -C "$base/group/super/sub" rev-parse HEAD)" = "$foo_sha" ]
 [ "$(cat "$base/group/super/sub/f")" = one ]
+
+run_sextant "$base/group/super" "--store=$store"
+if [ "$status" -ne 0 ]; then
+  cat "$tmp/stderr" >&2
+  exit 1
+fi
+[ ! -s "$tmp/stdout" ]
+[ ! -s "$tmp/stderr" ]
 
 # The cache is sufficient after the source repository and submodule checkout disappear.
 rm -rf "$base/group/foo" "$base/group/super/sub" \
@@ -156,6 +161,7 @@ second_cache=$(grun -C "$second/group/super" config --local --get \
 
 commit_file "$second/group/foo" f two second
 second_sha=$(gsetup -C "$second/group/foo" rev-parse HEAD)
+commit_file "$second/group/foo" f three extra
 gsetup -C "$second/group/super" update-index --cacheinfo \
   "160000,$second_sha,sub"
 ! grun --git-dir="$second_cache" cat-file -e "$second_sha^{commit}" \
@@ -174,7 +180,7 @@ pin=$(grun --git-dir="$second_cache" rev-parse --verify \
 [ "$pin" = "$second_sha" ]
 
 # A failed fetch leaves the valid cache and checkout untouched.
-commit_file "$second/group/foo" f three third
+commit_file "$second/group/foo" f four fourth
 third_sha=$(gsetup -C "$second/group/foo" rev-parse HEAD)
 gsetup -C "$second/group/super" update-index --cacheinfo \
   "160000,$third_sha,sub"
@@ -214,6 +220,78 @@ grep -q '^sextant: ' "$tmp/stderr"
 [ -z "$(find "$missing_store" -mindepth 1 -maxdepth 1 \
   ! -name '*.lock' -print)" ]
 
+# Relative URLs resolve against the current branch's remote, not always origin.
+branch_remote="$tmp/branch-remote"
+new_repo "$branch_remote/group/foo"
+commit_file "$branch_remote/group/foo" f one first
+branch_sha=$(gsetup -C "$branch_remote/group/foo" rev-parse HEAD)
+new_repo "$branch_remote/super"
+commit_file "$branch_remote/super" README.md top super
+gsetup -C "$branch_remote/super" remote add upstream \
+  "$branch_remote/group/super-origin.git"
+gsetup -C "$branch_remote/super" remote add origin \
+  "$branch_remote/wrong/super-origin.git"
+gsetup -C "$branch_remote/super" config branch.main.remote upstream
+write_file "$branch_remote/super/.gitmodules" '[submodule "sub"]
+	path = sub
+	url = ../foo'
+gsetup -C "$branch_remote/super" update-index --add \
+  --cacheinfo "160000,$branch_sha,sub"
+gsetup -C "$branch_remote/super" add .gitmodules
+gsetup -C "$branch_remote/super" commit -qm submodule
+run_sextant "$branch_remote/super" --store "$branch_remote/store"
+if [ "$status" -ne 0 ]; then
+  cat "$tmp/stderr" >&2
+  exit 1
+fi
+[ "$(grun -C "$branch_remote/super/sub" rev-parse HEAD)" = "$branch_sha" ]
+
+# An already-initialized submodule fetches missing commits from the cache without rewriting its remote.
+pre="$tmp/preinitialized"
+new_repo "$pre/group/foo"
+commit_file "$pre/group/foo" f one first
+pre_sha=$(gsetup -C "$pre/group/foo" rev-parse HEAD)
+for name in super-one super-two; do
+  new_repo "$pre/group/$name"
+  commit_file "$pre/group/$name" README.md top super
+  gsetup -C "$pre/group/$name" remote add origin \
+    "$pre/group/super-origin.git"
+  write_file "$pre/group/$name/.gitmodules" '[submodule "sub"]
+	path = sub
+	url = ../foo'
+  gsetup -C "$pre/group/$name" add .gitmodules
+done
+gsetup -C "$pre/group/super-one" update-index --add \
+  --cacheinfo "160000,$pre_sha,sub"
+gsetup -C "$pre/group/super-one" commit -qm submodule
+gsetup -C "$pre/group/super-one" submodule update --init -- sub \
+  >/dev/null 2>&1
+[ "$(grun -C "$pre/group/super-one/sub" remote get-url origin)" = \
+  "$pre/group/foo" ]
+
+commit_file "$pre/group/foo" f two second
+pre_next_sha=$(gsetup -C "$pre/group/foo" rev-parse HEAD)
+gsetup -C "$pre/group/super-two" update-index --add \
+  --cacheinfo "160000,$pre_next_sha,sub"
+gsetup -C "$pre/group/super-two" commit -qm submodule
+run_sextant "$pre/group/super-two" --store "$pre/store"
+if [ "$status" -ne 0 ]; then
+  cat "$tmp/stderr" >&2
+  exit 1
+fi
+
+rm -rf "$pre/group/foo"
+gsetup -C "$pre/group/super-one" update-index --cacheinfo \
+  "160000,$pre_next_sha,sub"
+run_sextant "$pre/group/super-one" --store "$pre/store"
+if [ "$status" -ne 0 ]; then
+  cat "$tmp/stderr" >&2
+  exit 1
+fi
+[ "$(grun -C "$pre/group/super-one/sub" rev-parse HEAD)" = "$pre_next_sha" ]
+[ "$(grun -C "$pre/group/super-one/sub" remote get-url origin)" = \
+  "$pre/group/foo" ]
+
 # Nested submodules use the cache and resolve relative URLs against the original parent URL.
 recursive="$tmp/recursive"
 new_repo "$recursive/group/bar"
@@ -231,29 +309,28 @@ gsetup -C "$recursive/group/foo" add .gitmodules
 gsetup -C "$recursive/group/foo" commit -qm inner
 foo_outer_sha=$(gsetup -C "$recursive/group/foo" rev-parse HEAD)
 
-new_repo "$recursive/group/super"
-commit_file "$recursive/group/super" README.md top super
-gsetup -C "$recursive/group/super" remote add origin \
-  "$recursive/group/super-origin.git"
-write_file "$recursive/group/super/.gitmodules" '[submodule "sub"]
+new_repo "$recursive/super"
+commit_file "$recursive/super" README.md top super
+gsetup -C "$recursive/super" remote add origin ../group/super-origin.git
+write_file "$recursive/super/.gitmodules" '[submodule "sub"]
 	path = sub
 	url = ../foo'
-gsetup -C "$recursive/group/super" update-index --add \
+gsetup -C "$recursive/super" update-index --add \
   --cacheinfo "160000,$foo_outer_sha,sub"
-gsetup -C "$recursive/group/super" add .gitmodules
-gsetup -C "$recursive/group/super" commit -qm submodule
+gsetup -C "$recursive/super" add .gitmodules
+gsetup -C "$recursive/super" commit -qm submodule
 
 recursive_store="$recursive/store"
-run_sextant "$recursive/group/super" --store "$recursive_store"
+run_sextant "$recursive/super" --store "$recursive_store"
 if [ "$status" -ne 0 ]; then
   cat "$tmp/stderr" >&2
   exit 1
 fi
-[ "$(grun -C "$recursive/group/super/sub" rev-parse HEAD)" = "$foo_outer_sha" ]
-[ "$(grun -C "$recursive/group/super/sub/inner" rev-parse HEAD)" = "$bar_sha" ]
-outer_cache=$(grun -C "$recursive/group/super" config --local --get \
+[ "$(grun -C "$recursive/super/sub" rev-parse HEAD)" = "$foo_outer_sha" ]
+[ "$(grun -C "$recursive/super/sub/inner" rev-parse HEAD)" = "$bar_sha" ]
+outer_cache=$(grun -C "$recursive/super" config --local --get \
   submodule.sub.url)
-inner_cache=$(grun -C "$recursive/group/super/sub" config --local --get \
+inner_cache=$(grun -C "$recursive/super/sub" config --local --get \
   submodule.inner.url)
 [ -d "$outer_cache" ]
 [ -d "$inner_cache" ]
@@ -262,6 +339,18 @@ grun --git-dir="$outer_cache" cat-file -e "$foo_outer_sha^{commit}"
 grun --git-dir="$inner_cache" cat-file -e "$bar_sha^{commit}"
 [ "$(grun --git-dir="$inner_cache" rev-parse --verify \
   "refs/heads/sextant/commits/$bar_sha")" = "$bar_sha" ]
+
+# Nested submodule caches work offline and survive checkout removal.
+rm -rf "$recursive/group/foo" "$recursive/group/bar" \
+  "$recursive/super/sub" "$recursive/super/.git/modules/sub"
+grun -C "$recursive/super" config --remove-section submodule.sub
+run_sextant "$recursive/super" --store "$recursive_store"
+if [ "$status" -ne 0 ]; then
+  cat "$tmp/stderr" >&2
+  exit 1
+fi
+[ "$(grun -C "$recursive/super/sub" rev-parse HEAD)" = "$foo_outer_sha" ]
+[ "$(grun -C "$recursive/super/sub/inner" rev-parse HEAD)" = "$bar_sha" ]
 
 # Concurrent runs sharing a cache entry serialize the clone through the per-entry lock.
 locking="$tmp/locking"
