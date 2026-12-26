@@ -18,10 +18,10 @@ jobs:
         run: |
           if [ "$(id -u)" -eq 0 ]; then
             apt-get update
-            apt-get install -y g++ doctest-dev curl jq
+            apt-get install -y g++ doctest-dev gcovr curl jq
           else
             sudo apt-get update
-            sudo apt-get install -y g++ doctest-dev curl jq
+            sudo apt-get install -y g++ doctest-dev gcovr curl jq
           fi
 
       - name: Run tests
