@@ -1,19 +1,22 @@
 # sextant
 
-Zero-dependency C++ change router for the HomeLab CI `detect` job.
-
-It discovers subprojects, determines the maximum CI tier from the triggering
-event, routes changed paths piped on stdin for pull requests, and writes the
-`matrix`, `level`, and `has_work` step outputs to `GITHUB_OUTPUT`.
+Zero-dependency C++ CI helper for the HomeLab CI `detect` job. Its
+`sextant plan` command discovers subprojects, determines the maximum CI tier
+from the triggering event, routes changed paths piped on stdin for pull
+requests, and writes the `matrix`, `level`, and `has_work` step outputs to
+`GITHUB_OUTPUT`. Its `sextant submodules` command initializes submodules
+recursively from a shared bare-repository cache.
 
 The implementation lives in `src/sextant.cpp` and builds to
 `build/sextant`.
 
 ## Requirements
 
-- C++20 compiler
+- C++20 compiler on a POSIX system (uses `fork` and `flock`)
 - doctest (`doctest-dev`) for the C++ test suite
 - `git` available on `PATH`
+- `sha256sum` (coreutils) for the submodule cache integration test
+- `gcovr` and GCC `gcov` for the coverage gate
 
 ## Build and usage
 
@@ -24,7 +27,7 @@ git diff --name-only <base>...<head> | \
 EVENT_NAME=pull_request \
 PR_BASE_REF=develop \
 GITHUB_OUTPUT=/tmp/ci-output \
-build/sextant
+build/sextant plan
 ```
 
 The job must first check out the repository with the PR head available (step 1
@@ -40,7 +43,7 @@ of the existing `detect` job), then pipe the changed paths from git:
   run: |
     sh scripts/build-cpp.sh
     git diff --name-only "${{ gitea.event.pull_request.base.sha }}...${{ gitea.event.pull_request.head.sha }}" |
-      build/sextant
+      build/sextant plan
 ```
 
 `GITHUB_OUTPUT` is required; the binary appends:
@@ -54,6 +57,50 @@ has_work=true
 `matrix` is the JSON array consumed by downstream tier loops, `level` is the
 maximum tier to run, and `has_work` is `false` only when routing selects no
 subprojects (for example a lib-only diff).
+
+Running `sextant` with no command, an unknown command, or invalid arguments
+prints usage to stderr and exits nonzero. `sextant --help` prints usage to
+stdout and exits zero.
+
+### Submodule cache
+
+```sh
+build/sextant submodules [--store <dir>]
+```
+
+`--store` defaults to `/git-cache`. The command initializes every submodule
+recorded in the superproject index, then processes nested submodules
+recursively. It is silent on success and exits nonzero on failure.
+
+For each submodule it:
+
+- resolves the source URL from `.gitmodules`; relative URLs are resolved
+  against the default remote of the owning superproject, or against the
+  original parent source URL for nested submodules.
+- **Local remotes** (`file://` URLs and local filesystem paths) are served
+  directly. The owning superproject's local `submodule.<name>.url` is set to
+  the resolved local source and `git submodule update --init` is run with
+  `protocol.file.allow=always`. No cache entry, lock, or pin is created.
+  Local relative paths are converted to absolute paths so nested submodules
+  keep resolving against the original parent source.
+- **Network remotes** are cached:
+  - the cache is keyed by the SHA-256 of the resolved URL and uses
+    `<store>/<sha256>.git` as a bare repository, with a sibling
+    `<store>/<sha256>.lock` file. An exclusive `flock` on that file covers the
+    cache check, clone or fetch, and submodule initialization.
+  - the cache is reused without network access when it already contains the
+    recorded gitlink commit. Otherwise it clones or fetches from the source
+    URL. New caches are built in a temporary directory and renamed into place.
+  - every requested commit is pinned at
+    `refs/heads/sextant/commits/<sha>` inside the bare cache so cache GC
+    retains it.
+  - the owning superproject's local `submodule.<name>.url` is set to the
+    absolute cache path and `git submodule update --init` runs for that path.
+    For an already-initialized submodule, a missing commit is fetched from the
+    cache first and the checkout uses `--no-fetch`, so its existing remote is
+    left unchanged and is not contacted.
+
+Neither local nor network processing evicts or prunes the cache.
 
 ## Behaviour
 
@@ -104,8 +151,21 @@ sh scripts/test.sh
 ```
 
 `sh scripts/test.sh` builds `sextant`, runs the doctest suite in
-`test/sextant-doctest.cpp`, runs every golden input → output case against the
-binary, and checks the golden runner CLI.
+`test/sextant-doctest.cpp`, runs every golden input → output case against
+`sextant plan`, checks the golden runner CLI, runs the CLI and submodule cache
+integration tests, and then runs the coverage gate.
+
+`sh scripts/test-cpp-coverage.sh` builds one coverage-instrumented test
+binary, runs the doctest, golden, CLI, and submodule integration suites against
+it, and enforces coverage for `src/sextant.cpp` via `gcovr`. The coverage
+builds use `g++` (override with `COVERAGE_CXX`) so `gcovr` can read the
+coverage data. Compiler-generated throw and non-code branches and untestable
+OS-failure paths are excluded. The script also enforces 100% function coverage
+so it remains compatible with older `gcovr` releases. It can be run on its own:
+
+```sh
+sh scripts/test-cpp-coverage.sh
+```
 
 `sh scripts/test-cpp.sh` builds and runs only the doctest suite.
 
@@ -125,7 +185,7 @@ working directory):
 sh scripts/build-cpp.sh
 sh scripts/golden-runner.sh [--cases <dir>] <command> [args...]
 # e.g.
-sh scripts/golden-runner.sh build/sextant
+sh scripts/golden-runner.sh build/sextant plan
 ```
 
 The runner prints one `ok`/`FAIL` line per case and exits nonzero if any case
