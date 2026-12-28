@@ -1,1 +1,0 @@
-sextant: event=workflow_dispatch level=5 matrix=["Catalyst","SDL3MCP","sloop"]

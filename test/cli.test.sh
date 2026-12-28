@@ -43,12 +43,12 @@ run_cli() {
 
 run_cli plan
 [ "$status" -eq 0 ]
-printf '%s\n' 'sextant: event=release level=5 matrix=["Catalyst"]' >"$expected"
+printf '%s\n' 'sextant: event=release level=4 matrix=["Catalyst"]' >"$expected"
 cmp -s "$stdout" "$expected"
 [ ! -s "$stderr" ]
 printf '%s\n' \
   'matrix=["Catalyst"]' \
-  'level=5' \
+  'level=4' \
   'has_work=true' >"$expected"
 cmp -s "$output" "$expected"
 
