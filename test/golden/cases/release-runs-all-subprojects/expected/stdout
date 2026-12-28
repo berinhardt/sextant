@@ -1,1 +1,1 @@
-sextant: event=release level=5 matrix=["Catalyst","SDL3MCP","sloop"]
+sextant: event=release level=4 matrix=["Catalyst","SDL3MCP","sloop"]

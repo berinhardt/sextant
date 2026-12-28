@@ -1,0 +1,117 @@
+# Template for <repo>/.gitea/workflows/validation.yml
+# Reuse the repository's existing pinned actions/checkout SHA when one exists.
+name: CI
+
+on:
+  pull_request:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      level:
+        description: "Highest CI tier to run (1-4)"
+        required: false
+        default: "4"
+
+concurrency:
+  group: ci-${{ gitea.ref }}-${{ gitea.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.route.outputs.matrix }}
+      level: ${{ steps.route.outputs.level }}
+      has_work: ${{ steps.route.outputs.has_work }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+      - name: Discover subprojects and route changes
+        id: route
+        shell: bash
+        env:
+          EVENT_NAME: ${{ gitea.event_name }}
+          PR_BASE_REF: ${{ gitea.base_ref }}
+          PR_BASE_SHA: ${{ gitea.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ gitea.event.pull_request.head.sha }}
+          INPUT_LEVEL: ${{ inputs.level }}
+        run: |
+          set -euo pipefail
+          changed=$(mktemp)
+          trap 'rm -f "$changed"' EXIT
+          : > "$changed"
+
+          has_nonzero_sha() {
+            case $1 in
+            '') return 1 ;;
+            *[!0]*) return 0 ;;
+            *) return 1 ;;
+            esac
+          }
+
+          diff_changed() {
+            if git diff --name-only "$1...$2" 2>/dev/null | LC_ALL=C sort > "$changed"; then
+              return 0
+            fi
+            if git diff --name-only "$1" "$2" 2>/dev/null | LC_ALL=C sort > "$changed"; then
+              return 0
+            fi
+            : > "$changed"
+            return 1
+          }
+
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            head=${PR_HEAD_SHA:-}
+            if [ -z "$head" ]; then
+              head=$(git rev-parse HEAD)
+            fi
+            base=${PR_BASE_SHA:-}
+            if has_nonzero_sha "$base" && diff_changed "$base" "$head"; then
+              :
+            elif [ -n "$PR_BASE_REF" ]; then
+              diff_changed "origin/$PR_BASE_REF" "$head" || true
+            fi
+          fi
+
+          sextant plan < "$changed"
+
+  subproject:
+    needs: plan
+    if: needs.plan.outputs.has_work == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        subproject: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    uses: ./.gitea/workflows/subproject.yml
+    with:
+      subproject: ${{ matrix.subproject }}
+      level: ${{ needs.plan.outputs.level }}
+
+  gate:
+    needs: [plan, subproject]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check selected stages
+        shell: bash
+        env:
+          PLAN_RESULT: ${{ needs.plan.result }}
+          HAS_WORK: ${{ needs.plan.outputs.has_work }}
+          SUBPROJECT_RESULT: ${{ needs.subproject.result }}
+        run: |
+          set -eu
+          if [ "$PLAN_RESULT" != "success" ]; then
+            echo "plan stage failed: $PLAN_RESULT" >&2
+            exit 1
+          fi
+          case "$HAS_WORK:$SUBPROJECT_RESULT" in
+            true:success|false:skipped) ;;
+            *)
+              echo "subproject stage result $SUBPROJECT_RESULT is invalid for has_work=$HAS_WORK" >&2
+              exit 1
+              ;;
+          esac
+          echo "CI ok"

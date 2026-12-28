@@ -500,25 +500,23 @@ static int computeLevel(const std::string &event,
                         const std::string &baseRef,
                         const std::string &inputLevel) {
     if (event == "release") {
-        return 5;
+        return 4;
     }
     if (event == "workflow_dispatch") {
         std::string raw = inputLevel;
         if (raw.empty()) {
-            raw = "5";
+            raw = "4";
         }
-        if (raw.size() != 1 || raw[0] < '1' || raw[0] > '5') {
+        if (raw.size() != 1 || raw[0] < '1' || raw[0] > '4') {
             throw SextantError("invalid workflow_dispatch level: " +
                                jsonQuote(raw));
         }
         return raw[0] - '0';
     }
     if (event == "pull_request") {
-        if (baseRef == "develop") {
+        if (baseRef == "develop" || baseRef == "master" ||
+            baseRef == "stable") {
             return 3;
-        }
-        if (baseRef == "master") {
-            return 4;
         }
         return 2;
     }

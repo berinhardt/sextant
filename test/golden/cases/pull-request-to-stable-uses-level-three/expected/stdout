@@ -1,0 +1,1 @@
+sextant: event=pull_request level=3 matrix=["sloop"]

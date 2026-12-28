@@ -1,0 +1,103 @@
+# Template for <repo>/.gitea/workflows/subproject.yml
+# Keep lfs: true only when the repository tracks LFS files.
+# Keep the "Initialize submodules" step only when .gitmodules exists.
+# Reuse the repository's existing pinned actions/checkout SHA when one exists.
+name: Subproject gates
+
+on:
+  workflow_call:
+    inputs:
+      subproject:
+        description: "Subproject directory name"
+        required: true
+        type: string
+      level:
+        description: "Highest CI tier to run (1-4)"
+        required: true
+        type: string
+
+jobs:
+  tier1:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          lfs: true
+          submodules: false
+      - name: Initialize submodules
+        shell: bash
+        run: sextant submodules
+      - name: "Tier 1: ${{ inputs.subproject }}"
+        shell: bash
+        env:
+          SUBPROJECT: ${{ inputs.subproject }}
+        run: |
+          set -euo pipefail
+          "./$SUBPROJECT/test/tier1.sh"
+
+  tier2:
+    needs: tier1
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          lfs: true
+          submodules: false
+      - name: Initialize submodules
+        shell: bash
+        run: sextant submodules
+      - name: "Tier 2: ${{ inputs.subproject }}"
+        shell: bash
+        env:
+          SUBPROJECT: ${{ inputs.subproject }}
+        run: |
+          set -euo pipefail
+          "./$SUBPROJECT/test/tier2.sh"
+
+  tier3:
+    needs: tier2
+    if: fromJSON(inputs.level) >= 3
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          lfs: true
+          submodules: false
+      - name: Initialize submodules
+        shell: bash
+        run: sextant submodules
+      - name: "Tier 3: ${{ inputs.subproject }}"
+        shell: bash
+        env:
+          SUBPROJECT: ${{ inputs.subproject }}
+        run: |
+          set -euo pipefail
+          "./$SUBPROJECT/test/tier3.sh"
+
+  tier4:
+    needs: tier3
+    if: fromJSON(inputs.level) >= 4
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          lfs: true
+          submodules: false
+      - name: Initialize submodules
+        shell: bash
+        run: sextant submodules
+      - name: "Tier 4: ${{ inputs.subproject }}"
+        shell: bash
+        env:
+          SUBPROJECT: ${{ inputs.subproject }}
+        run: |
+          set -euo pipefail
+          "./$SUBPROJECT/test/tier4.sh"
