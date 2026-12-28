@@ -111,13 +111,19 @@ A top-level directory `<name>` is a subproject when
 
 ### Maximum tier
 
+The ordered tiers are:
+
+1. static analyzers + formatting
+2. pure unit tests
+3. integration tests
+4. end-to-end tests + smoke tests + automated runs
+
 | Event | Level |
 | --- | --- |
-| `pull_request` to `develop` | 3 |
-| `pull_request` to `master` | 4 |
+| `pull_request` to `develop`, `master`, or `stable` | 3 |
 | `pull_request` to any other base | 2 |
-| `release` published | 5 |
-| `workflow_dispatch` | `INPUT_LEVEL`, default `5`, validated as 1–5 |
+| `release` published | 4 |
+| `workflow_dispatch` | `INPUT_LEVEL`, default `4`, validated as 1–4 |
 
 Unsupported events and invalid dispatch levels fail the job.
 
@@ -143,6 +149,20 @@ Unsupported events and invalid dispatch levels fail the job.
 - PR targets preserve sorted diff order. Discovery order for select-all paths
   follows filesystem iteration order and is not guaranteed sorted. A lib-only
   diff produces `matrix=[]` and `has_work=false`.
+
+## Agent skill
+
+`skills/use-sextant/` contains a user-invoked agent skill that audits a
+repository, maps its tests onto the four tiers, offers tier-1 static tooling,
+writes per-subproject `test/tier1.sh` … `test/tier4.sh` scripts, and scaffolds
+Gitea validation workflows.
+
+Install it by copying or symlinking the directory into the skill directory of
+the agent that will use it, for example:
+
+```sh
+cp -R skills/use-sextant ~/.config/opencode/skills/use-sextant
+```
 
 ## Tests
 

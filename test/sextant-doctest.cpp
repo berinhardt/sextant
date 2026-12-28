@@ -542,16 +542,20 @@ TEST_CASE("discoverSubprojects finds directories with tier1.sh") {
 }
 
 TEST_CASE("computeLevel maps events, branches, and dispatch levels") {
-    CHECK(computeLevel("release", "", "") == 5);
-    CHECK(computeLevel("workflow_dispatch", "", "") == 5);
+    CHECK(computeLevel("release", "", "") == 4);
+    CHECK(computeLevel("workflow_dispatch", "", "") == 4);
     CHECK(computeLevel("workflow_dispatch", "", "1") == 1);
-    CHECK(computeLevel("workflow_dispatch", "", "5") == 5);
+    CHECK(computeLevel("workflow_dispatch", "", "4") == 4);
     CHECK(computeLevel("pull_request", "develop", "") == 3);
-    CHECK(computeLevel("pull_request", "master", "") == 4);
+    CHECK(computeLevel("pull_request", "master", "") == 3);
+    CHECK(computeLevel("pull_request", "stable", "") == 3);
     CHECK(computeLevel("pull_request", "feature/foo", "") == 2);
 
     CHECK_THROWS_WITH_AS(computeLevel("workflow_dispatch", "", "0"),
                          "invalid workflow_dispatch level: \"0\"",
+                         SextantError);
+    CHECK_THROWS_WITH_AS(computeLevel("workflow_dispatch", "", "5"),
+                         "invalid workflow_dispatch level: \"5\"",
                          SextantError);
     CHECK_THROWS_WITH_AS(computeLevel("workflow_dispatch", "", "6"),
                          "invalid workflow_dispatch level: \"6\"",
@@ -657,7 +661,7 @@ TEST_CASE("plan routes non-PR events and writes outputs") {
         envFrom({{"EVENT_NAME", "release"}, {"GITHUB_OUTPUT", output.string()}});
     plan({dir.path(), env, input, out, err});
     CHECK(out.str() ==
-          "sextant: event=release level=5 matrix=[\"Catalyst\"]\n");
+          "sextant: event=release level=4 matrix=[\"Catalyst\"]\n");
     CHECK(err.str().empty());
     std::ifstream file(output);
     const std::string contents((std::istreambuf_iterator<char>(file)),
@@ -665,7 +669,7 @@ TEST_CASE("plan routes non-PR events and writes outputs") {
     CHECK(contents ==
           "existing=1\n"
           "matrix=[\"Catalyst\"]\n"
-          "level=5\n"
+          "level=4\n"
           "has_work=true\n");
 }
 
@@ -750,7 +754,7 @@ TEST_CASE("runPlan returns success and reports caught exceptions") {
     const int ok = runPlan(dir.path(), env, input, out, err);
     CHECK(ok == 0);
     CHECK(out.str() ==
-          "sextant: event=release level=5 matrix=[\"Catalyst\"]\n");
+          "sextant: event=release level=4 matrix=[\"Catalyst\"]\n");
     CHECK(err.str().empty());
 
     std::ostringstream failOut;
@@ -789,7 +793,7 @@ TEST_CASE("runCli dispatches plan and validates commands") {
 
     CHECK(runCli({"plan"}, dir.path(), env, input, out, err) == 0);
     CHECK(out.str() ==
-          "sextant: event=release level=5 matrix=[\"Catalyst\"]\n");
+          "sextant: event=release level=4 matrix=[\"Catalyst\"]\n");
     CHECK(err.str().empty());
 
     out.str("");
