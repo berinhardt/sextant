@@ -53,13 +53,14 @@ For each confirmed subproject create executable `test/tier1.sh` … `test/tier4.
 Each gate must:
 
 - work from any current directory by resolving `repo_root` from the script path
-- use env overrides for build/cache directories where relevant
 - exit nonzero with a clear `<subproject>/tier<N>:` failure message
 - run check-only formatting, lint, and static-analysis commands in tier 1
 - match the tier rules in [references/tiers.md](references/tiers.md)
 - for an empty tier, print `<subproject>/tier<N>: no tests in this tier yet` and exit 0
 
-Every tier job in CI gets a fresh checkout, so each script must build or prepare whatever that tier needs rather than relying on artifacts from an earlier tier job.
+For projects with a build directory, use the HomeLab gate shape: define `<PROJECT>_CI_BUILD_DIR` defaulting to `build/ci-<project>`, and when the value is relative prepend `repo_root`, leaving absolute paths untouched. That keeps local and CI build trees aligned while allowing an environment override for caches or out-of-tree builds. Omit the build-directory lines for ecosystems that do not use one.
+
+Every tier job in CI gets a fresh checkout, so each script must configure and build whatever that tier needs rather than relying on artifacts from an earlier tier job.
 
 ## 5. Write the Gitea workflows
 
@@ -76,7 +77,7 @@ Adapt the templates to the target repository:
 - preserve unrelated jobs and existing workflow content
 - keep `workflow_dispatch` accepting levels 1–4 with default 4
 
-The workflow assumes `sextant` is available on the runner `PATH`. Report that prerequisite if the repository does not already provision it.
+The generated `gate` job prints `ccache --show-stats` when `ccache` is available and skips with a stderr note otherwise. The workflow assumes `sextant` is available on the runner `PATH`. Report those runner prerequisites if the repository does not already provision them.
 
 ## 6. Verify and report
 

@@ -115,3 +115,12 @@ jobs:
               ;;
           esac
           echo "CI ok"
+      - name: Show ccache stats
+        if: always()
+        shell: bash
+        run: |
+          if command -v ccache >/dev/null 2>&1; then
+            ccache --show-stats
+          else
+            echo "ccache is not installed in the job image; skipping stats" >&2
+          fi
