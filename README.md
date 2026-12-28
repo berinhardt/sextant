@@ -111,6 +111,13 @@ A top-level directory `<name>` is a subproject when
 
 ### Maximum tier
 
+The ordered tiers are:
+
+1. static analyzers + formatting
+2. pure unit tests
+3. integration tests
+4. end-to-end tests + smoke tests + automated runs
+
 | Event | Level |
 | --- | --- |
 | `pull_request` to `develop`, `master`, or `stable` | 3 |

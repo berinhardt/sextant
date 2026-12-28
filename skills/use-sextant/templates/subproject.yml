@@ -39,6 +39,7 @@ jobs:
 
   tier2:
     needs: tier1
+    if: fromJSON(inputs.level) >= 2
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
