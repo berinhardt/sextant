@@ -1,6 +1,6 @@
 # sextant
 
-Zero-dependency C++ CI helper for the HomeLab CI `detect` job. Its
+Single-file C++20 CI helper for a CI `detect` job. Its
 `sextant plan` command discovers subprojects, determines the maximum CI tier
 from the triggering event, routes changed paths piped on stdin for pull
 requests, and writes the `matrix`, `level`, and `has_work` step outputs to
@@ -30,6 +30,9 @@ GITHUB_OUTPUT=/tmp/ci-output \
 build/sextant plan
 ```
 
+`scripts/build-cpp.sh` and `scripts/test-cpp.sh` use `${CXX:-c++}`; set `CXX`
+to compile with a different compiler.
+
 The job must first check out the repository with the PR head available (step 1
 of the existing `detect` job), then pipe the changed paths from git:
 
@@ -56,7 +59,12 @@ has_work=true
 
 `matrix` is the JSON array consumed by downstream tier loops, `level` is the
 maximum tier to run, and `has_work` is `false` only when routing selects no
-subprojects (for example a lib-only diff).
+subprojects (for example a lib-only diff). On success, `sextant plan` also
+prints a summary line to stdout:
+
+```text
+sextant: event=<event> level=<level> matrix=<matrix>
+```
 
 Running `sextant` with no command, an unknown command, or invalid arguments
 prints usage to stderr and exits nonzero. `sextant --help` prints usage to
@@ -68,9 +76,10 @@ stdout and exits zero.
 build/sextant submodules [--store <dir>]
 ```
 
-`--store` defaults to `/git-cache`. The command initializes every submodule
-recorded in the superproject index, then processes nested submodules
-recursively. It is silent on success and exits nonzero on failure.
+`--store` (also accepted as `--store=<dir>`) defaults to `/git-cache`. The
+command initializes every submodule recorded in the superproject index, then
+processes nested submodules recursively. It is silent on success and exits
+nonzero on failure.
 
 For each submodule it:
 
@@ -136,9 +145,10 @@ Unsupported events and invalid dispatch levels fail the job.
   `git diff --name-only`. Routing relies on sorted groups to skip already
   accepted subprojects without duplicate checks.
 - Empty stdin selects all subprojects.
-- Subproject discovery is lazy: project directories are scanned only when all
-  subprojects are needed. Normal PR routing only checks
-  `./<candidate>/test/tier1.sh` for changed candidates.
+- Subproject discovery is lazy: project directories are scanned when all
+  subprojects are needed, or to validate that at least one exists when a PR
+  diff selects none (for example a lib-only diff). Normal PR routing only
+  checks `./<candidate>/test/tier1.sh` for changed candidates.
 - For each changed path, its first directory is the candidate subproject:
   - `lib/...` is skipped.
   - Repeated paths from the same accepted subproject are skipped.

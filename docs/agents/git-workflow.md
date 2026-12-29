@@ -34,7 +34,7 @@ Classic Gitflow with a chore branch for cleanup and administration.
 - Merge `release/*` and `hotfix/*` into `master`, tag the release on `master`,
   then back-merge into `develop`.
 - Delete merged branches and remove their worktrees after merge.
-- Require the fast verification gate (`tests/run.sh`) before merging into
+- Require the fast verification gate (`scripts/test.sh`) before merging into
   `develop`, and required acceptance checks before release/hotfix merges to
   `master`.
 - Protect `master` and `develop` in Gitea and enforce branch naming/checks where possible.

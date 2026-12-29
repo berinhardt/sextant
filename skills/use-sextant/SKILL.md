@@ -58,7 +58,7 @@ Each gate must:
 - match the tier rules in [references/tiers.md](references/tiers.md)
 - for an empty tier, print `<subproject>/tier<N>: no tests in this tier yet` and exit 0
 
-For projects with a build directory, use the HomeLab gate shape: define `<PROJECT>_CI_BUILD_DIR` defaulting to `build/ci-<project>`, and when the value is relative prepend `repo_root`, leaving absolute paths untouched. That keeps local and CI build trees aligned while allowing an environment override for caches or out-of-tree builds. Omit the build-directory lines for ecosystems that do not use one.
+For projects with a build directory, use this gate shape: define `<PROJECT>_CI_BUILD_DIR` defaulting to `build/ci-<project>`, and when the value is relative prepend `repo_root`, leaving absolute paths untouched. That keeps local and CI build trees aligned while allowing an environment override for caches or out-of-tree builds. Omit the build-directory lines for ecosystems that do not use one.
 
 Every tier job in CI gets a fresh checkout, so each script must configure and build whatever that tier needs rather than relying on artifacts from an earlier tier job.
 
